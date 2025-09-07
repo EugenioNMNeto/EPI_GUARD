@@ -98,3 +98,10 @@ numpy<2
 - [ ] API FastAPI para `/status` e `/detections`.
 - [ ] Dockerfile e docker-compose para deploy.
 - [ ] Painel web com métricas e alertas.
+
+## Rodar Api
+```
+Para rodar a api basta estar no caminha .\EPI_GUARD\backend
+
+E rodar o comando uvicorn app.main:app --reload no terminal
+```
