@@ -1,0 +1,72 @@
+# =========================
+# Python
+# =========================
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.pdb
+*.pyc
+*.so
+
+# =========================
+# Ambientes virtuais
+# =========================
+.venv/
+venv/
+ENV/
+env/
+env.bak/
+venv.bak/
+
+# =========================
+# Configurações e caches
+# =========================
+*.log
+*.pot
+*.mo
+*.swp
+*.swo
+*~
+.DS_Store
+.idea/
+.vscode/
+*.code-workspace
+
+# =========================
+# Testes e relatórios
+# =========================
+.coverage
+*.coverage
+htmlcov/
+.tox/
+.nox/
+.pytest_cache/
+
+# =========================
+# Build e distribuição
+# =========================
+build/
+dist/
+*.egg-info/
+.eggs/
+MANIFEST
+
+# =========================
+# Dados temporários
+# =========================
+*.tmp
+*.bak
+*.orig
+
+# =========================
+# Jupyter Notebook
+# =========================
+.ipynb_checkpoints
+*.ipynb_save
+
+# =========================
+# Sistema
+# =========================
+Thumbs.db
+desktop.ini
