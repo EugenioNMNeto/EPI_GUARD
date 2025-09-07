@@ -1,7 +1,7 @@
 from ultralytics import YOLO
 import cv2
 
-model = YOLO(r"./Modelo/meu_modelo_atualizado.pt")  # seu .pt
+model = YOLO(r".\\EPI_GUARD\\backend\\app\\ml\\meu_modelo_atualizado.pt")  # seu .pt
 desired = {"person", "glasses","gloves","helmet","safety-suit","safety-vest","shoes"}
 
 cap = cv2.VideoCapture(0)
