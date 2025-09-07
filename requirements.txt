@@ -6,3 +6,5 @@ sqlalchemy
 pydantic>=2
 email-validator
 python-multipart
+ultralytics>=8.0.0
+opencv-python>=4.8.0
