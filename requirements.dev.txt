@@ -1,4 +1,0 @@
-alembic
-pytest
-httpx
-ruff
