@@ -7,7 +7,7 @@ import base64
 
 async def view_camera():
     try:
-        async with websockets.connect('ws://localhost:8000/api/v1/cameras/ws/2') as ws:
+        async with websockets.connect('ws://localhost:8000/api/v1/cameras/ws/1') as ws:
             print("✅ Conectado à câmera 1!")
             print("Pressione 'q' para sair...")
             
