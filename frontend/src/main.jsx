@@ -8,6 +8,7 @@ import AuthProvider from './auth/AuthProvider'
 import RequireAuth from './auth/RequireAuth'
 
 createRoot(document.getElementById('root')).render(
+  
   <React.StrictMode>
     <AuthProvider>
       <BrowserRouter>
