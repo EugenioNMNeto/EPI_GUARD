@@ -22,11 +22,11 @@ app.add_middleware(
 )
 
 # Include all routers
-app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
-app.include_router(users.router, prefix="/api/v1/users", tags=["users"])
-app.include_router(cameras.router, prefix="/api/v1/cameras", tags=["cameras"])
-app.include_router(alerts.router, prefix="/api/v1/alerts", tags=["alerts"])
-app.include_router(dashboard.router, prefix="/api/v1/dashboard", tags=["dashboard"])
+app.include_router(auth.router, prefix="/api/v1/auth", tags=["Autenticação"])
+app.include_router(users.router, prefix="/api/v1/users", tags=["Usuários"])
+app.include_router(cameras.router, prefix="/api/v1/cameras", tags=["Câmeras"])
+app.include_router(alerts.router, prefix="/api/v1/alerts", tags=["Alertas"])
+app.include_router(dashboard.router, prefix="/api/v1/dashboard", tags=["Dashboard"])
 
 @app.get("/")
 async def root():

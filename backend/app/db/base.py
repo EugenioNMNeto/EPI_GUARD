@@ -1,5 +1,7 @@
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, JSON
 from sqlalchemy import Column, Integer, String, Boolean, DateTime
 from sqlalchemy.ext.declarative import declarative_base
+
 from datetime import datetime
 
 Base = declarative_base()
@@ -24,6 +26,7 @@ class Camera(Base):
     stream_url = Column(String)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    selected_labels = Column(JSON, default=[])  # Lista de rótulos selecionados
 
 class Alert(Base):
     __tablename__ = "alerts"
