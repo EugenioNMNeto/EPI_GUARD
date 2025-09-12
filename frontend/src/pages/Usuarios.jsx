@@ -12,32 +12,91 @@ export default function Usuarios() {
   const [searchTerm, setSearchTerm] = useState('')
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
+  const [showEditModal, setShowEditModal] = useState(false)
+  const [editingUser, setEditingUser] = useState(null)
   const [selectedUser, setSelectedUser] = useState(null)
   const [formData, setFormData] = useState({
     username: '',
     email: '',
     password: '',
-    role: 'user'
+    role: 'user',
+    is_active: true
   })
   const [formErrors, setFormErrors] = useState({})
   const [submitting, setSubmitting] = useState(false)
+  const [showLastAdminWarning, setShowLastAdminWarning] = useState(false)
+  const [lastAdminUser, setLastAdminUser] = useState(null)
 
   useEffect(() => {
     loadUsers()
   }, [])
 
+  // Handle ESC key to close modals
+  useEffect(() => {
+    const handleEscKey = (event) => {
+      if (event.key === 'Escape') {
+        if (showCreateModal) {
+          setShowCreateModal(false)
+        } else if (showEditModal) {
+          setShowEditModal(false)
+          setEditingUser(null)
+          setFormData({ username: '', email: '', password: '', role: 'user', is_active: true })
+        } else if (showDeleteModal) {
+          setShowDeleteModal(false)
+        } else if (showLastAdminWarning) {
+          setShowLastAdminWarning(false)
+          setLastAdminUser(null)
+        }
+      }
+    }
+
+    if (showCreateModal || showEditModal || showDeleteModal || showLastAdminWarning) {
+      document.addEventListener('keydown', handleEscKey)
+    }
+
+    return () => {
+      document.removeEventListener('keydown', handleEscKey)
+    }
+  }, [showCreateModal, showEditModal, showDeleteModal, showLastAdminWarning])
+
   const loadUsers = async () => {
+    console.log('Loading users...')
     try {
       setLoading(true)
       const response = await api.get('/users/')
+      console.log('Users loaded:', response.data)
       setUsers(response.data)
       setError('')
     } catch (err) {
-      setError('Erro ao carregar usuários')
       console.error('Error loading users:', err)
+      setError('Erro ao carregar usuários')
     } finally {
       setLoading(false)
     }
+  }
+
+  // Helper function to check if operation would violate minimum admin rule
+  const wouldViolateMinimumAdmin = (operation, targetUser, newData = null) => {
+    const activeAdmins = users.filter(u => u.role === 'admin' && u.is_active && u.id !== targetUser.id)
+    
+    if (operation === 'delete' && targetUser.role === 'admin' && targetUser.is_active) {
+      return activeAdmins.length === 0
+    }
+    
+    if (operation === 'update' && newData) {
+      if (targetUser.role === 'admin' && targetUser.is_active) {
+        // Check if changing role to user
+        if (newData.role === 'user') {
+          return activeAdmins.length === 0
+        }
+        // Check if deactivating
+        if (newData.is_active === false) {
+          return activeAdmins.length === 0
+        }
+      }
+    }
+    
+    return false
   }
 
   const handleCreateUser = async (e) => {
@@ -48,7 +107,7 @@ export default function Usuarios() {
     try {
       await api.post('/users/', formData)
       setShowCreateModal(false)
-      setFormData({ username: '', email: '', password: '', role: 'user' })
+      setFormData({ username: '', email: '', password: '', role: 'user', is_active: true })
       loadUsers()
     } catch (err) {
       if (err.response?.data?.detail) {
@@ -65,8 +124,49 @@ export default function Usuarios() {
     }
   }
 
+  const handleEditUser = async (e) => {
+    e.preventDefault()
+    setFormErrors({})
+    setSubmitting(true)
+
+    // Check if edit would violate minimum admin rule
+    if (wouldViolateMinimumAdmin('edit', editingUser, formData)) {
+      setFormErrors({ general: 'Não é possível salvar estas alterações. Deve haver pelo menos um admin ativo no sistema.' })
+      setSubmitting(false)
+      return
+    }
+
+    try {
+      await api.put(`/users/${editingUser.id}`, formData)
+      setShowEditModal(false)
+      setEditingUser(null)
+      setFormData({ username: '', email: '', password: '', role: 'user', is_active: true })
+      loadUsers()
+    } catch (err) {
+      if (err.response?.data?.detail) {
+        if (typeof err.response.data.detail === 'string') {
+          setFormErrors({ general: err.response.data.detail })
+        } else {
+          setFormErrors(err.response.data.detail)
+        }
+      } else {
+        setFormErrors({ general: 'Erro ao editar usuário' })
+      }
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   const handleDeleteUser = async () => {
     if (!selectedUser) return
+
+    // Check if deletion would violate minimum admin rule
+    if (wouldViolateMinimumAdmin('delete', selectedUser)) {
+      setError('Não é possível excluir este usuário. Deve haver pelo menos um admin ativo no sistema.')
+      setShowDeleteModal(false)
+      setSelectedUser(null)
+      return
+    }
 
     try {
       await api.delete(`/users/${selectedUser.id}`)
@@ -92,9 +192,12 @@ export default function Usuarios() {
     return badges[role] || { label: role, class: 'role-user' }
   }
 
+  console.log('Usuarios component rendered', { user, users, loading, error })
+
   if (user?.role !== 'admin') {
+    console.log('User is not admin, showing access denied')
     return (
-      <div style={{padding:20}}>
+      <div style={{padding:20, minHeight: '100vh', backgroundColor: 'var(--color-bg)'}}>
         <div className="access-denied">
           <FiShield size={48} />
           <h2>Acesso Negado</h2>
@@ -105,11 +208,11 @@ export default function Usuarios() {
   }
 
   return (
-    <div className="usuarios-container">
+    <div className="usuarios-container" style={{ minHeight: '100vh', backgroundColor: 'var(--color-bg)' }}>
       <div className="usuarios-header">
         <div>
           <h2>Gerenciamento de Usuários</h2>
-          <p>Gerencie usuários do sistema</p>
+          <p>Crie, altere e exclua usuários do sistema</p>
         </div>
         <button
           className="btn-create"
@@ -190,7 +293,17 @@ export default function Usuarios() {
                         <button
                           className="btn-action btn-edit"
                           title="Editar usuário"
-                          disabled
+                          onClick={() => {
+                            setEditingUser(user)
+                            setFormData({
+                              username: user.username,
+                              email: user.email || '',
+                              password: '',
+                              role: user.role,
+                              is_active: user.is_active
+                            })
+                            setShowEditModal(true)
+                          }}
                         >
                           <FiEdit size={14} />
                         </button>
@@ -198,6 +311,12 @@ export default function Usuarios() {
                           className="btn-action btn-delete"
                           title="Excluir usuário"
                           onClick={() => {
+                            // Check if deletion would violate minimum admin rule
+                            if (wouldViolateMinimumAdmin('delete', user)) {
+                              setLastAdminUser(user)
+                              setShowLastAdminWarning(true)
+                              return
+                            }
                             setSelectedUser(user)
                             setShowDeleteModal(true)
                           }}
@@ -229,8 +348,14 @@ export default function Usuarios() {
 
       {/* Modal de Criação */}
       {showCreateModal && (
-        <div className="modal-overlay">
-          <div className="modal">
+        <div 
+          className="modal-overlay" 
+          onClick={() => setShowCreateModal(false)}
+        >
+          <div 
+            className="modal" 
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
               <h3>Criar Novo Usuário</h3>
               <button
@@ -297,6 +422,19 @@ export default function Usuarios() {
                   </select>
                   {formErrors.role && <span className="field-error">{formErrors.role}</span>}
                 </div>
+
+                <div className="form-group">
+                  <label htmlFor="is_active">Status *</label>
+                  <select
+                    id="is_active"
+                    value={formData.is_active}
+                    onChange={(e) => setFormData({...formData, is_active: e.target.value === 'true'})}
+                    disabled={submitting}
+                  >
+                    <option value={true}>Ativo</option>
+                    <option value={false}>Inativo</option>
+                  </select>
+                </div>
               </div>
               <div className="modal-footer">
                 <button
@@ -320,10 +458,140 @@ export default function Usuarios() {
         </div>
       )}
 
+      {/* Modal de Edição */}
+      {showEditModal && editingUser && (
+        <div 
+          className="modal-overlay" 
+          onClick={() => {
+            setShowEditModal(false)
+            setEditingUser(null)
+            setFormData({ username: '', email: '', password: '', role: 'user', is_active: true })
+          }}
+        >
+          <div 
+            className="modal" 
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3>Editar Usuário</h3>
+              <button
+                className="modal-close"
+                onClick={() => {
+                  setShowEditModal(false)
+                  setEditingUser(null)
+                  setFormData({ username: '', email: '', password: '', role: 'user', is_active: true })
+                }}
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handleEditUser}>
+              <div className="modal-body">
+                {formErrors.general && (
+                  <div className="form-error">{formErrors.general}</div>
+                )}
+
+                <div className="form-group">
+                  <label htmlFor="edit-username">Nome de Usuário *</label>
+                  <input
+                    id="edit-username"
+                    type="text"
+                    value={formData.username}
+                    onChange={(e) => setFormData({...formData, username: e.target.value})}
+                    required
+                    disabled={submitting}
+                  />
+                  {formErrors.username && <span className="field-error">{formErrors.username}</span>}
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="edit-email">Email</label>
+                  <input
+                    id="edit-email"
+                    type="email"
+                    value={formData.email}
+                    onChange={(e) => setFormData({...formData, email: e.target.value})}
+                    disabled={submitting}
+                  />
+                  {formErrors.email && <span className="field-error">{formErrors.email}</span>}
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="edit-password">Nova Senha (deixe em branco para manter)</label>
+                  <input
+                    id="edit-password"
+                    type="password"
+                    value={formData.password}
+                    onChange={(e) => setFormData({...formData, password: e.target.value})}
+                    disabled={submitting}
+                    placeholder="Digite apenas se quiser alterar"
+                  />
+                  {formErrors.password && <span className="field-error">{formErrors.password}</span>}
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="edit-role">Função *</label>
+                  <select
+                    id="edit-role"
+                    value={formData.role}
+                    onChange={(e) => setFormData({...formData, role: e.target.value})}
+                    disabled={submitting}
+                  >
+                    <option value="user">Usuário</option>
+                    <option value="admin">Administrador</option>
+                  </select>
+                  {formErrors.role && <span className="field-error">{formErrors.role}</span>}
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="edit-is_active">Status *</label>
+                  <select
+                    id="edit-is_active"
+                    value={formData.is_active}
+                    onChange={(e) => setFormData({...formData, is_active: e.target.value === 'true'})}
+                    disabled={submitting}
+                  >
+                    <option value={true}>Ativo</option>
+                    <option value={false}>Inativo</option>
+                  </select>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    setShowEditModal(false)
+                    setEditingUser(null)
+                    setFormData({ username: '', email: '', password: '', role: 'user', is_active: true })
+                  }}
+                  disabled={submitting}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={submitting}
+                >
+                  {submitting ? 'Salvando...' : 'Salvar Alterações'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Modal de Confirmação de Exclusão */}
       {showDeleteModal && selectedUser && (
-        <div className="modal-overlay">
-          <div className="modal modal-small">
+        <div 
+          className="modal-overlay" 
+          onClick={() => setShowDeleteModal(false)}
+        >
+          <div 
+            className="modal modal-small" 
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
               <h3>Confirmar Exclusão</h3>
               <button
@@ -355,6 +623,69 @@ export default function Usuarios() {
                 onClick={handleDeleteUser}
               >
                 Excluir
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de aviso para último admin */}
+      {showLastAdminWarning && lastAdminUser && (
+        <div 
+          className="modal-overlay" 
+          onClick={() => {
+            setShowLastAdminWarning(false)
+            setLastAdminUser(null)
+          }}
+        >
+          <div 
+            className="modal last-admin-warning-modal" 
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3>⚠️ Aviso Importante</h3>
+              <button
+                className="modal-close"
+                onClick={() => {
+                  setShowLastAdminWarning(false)
+                  setLastAdminUser(null)
+                }}
+              >
+                ×
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="warning-content">
+                <FiShield size={48} className="warning-icon" />
+                <h4 className="warning-title">
+                  Não é possível excluir este administrador
+                </h4>
+                <p className="warning-text">
+                  <strong>{lastAdminUser.username}</strong> é o último administrador ativo do sistema.
+                </p>
+                <p className="warning-text">
+                  Para manter a segurança do sistema, é necessário ter pelo menos um administrador ativo.
+                </p>
+                <div className="solutions-box">
+                  <strong>Soluções possíveis:</strong>
+                  <ul>
+                    <li>Crie outro usuário com papel de administrador primeiro</li>
+                    <li>Ative outro administrador existente</li>
+                    <li>Altere o papel deste usuário para "Usuário" em vez de excluí-lo</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn-understood"
+                onClick={() => {
+                  setShowLastAdminWarning(false)
+                  setLastAdminUser(null)
+                }}
+              >
+                Entendi
               </button>
             </div>
           </div>

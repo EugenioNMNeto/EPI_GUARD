@@ -10,11 +10,28 @@ from app.core.security import get_current_user, get_password_hash
 
 router = APIRouter()
 
+def check_minimum_admin_active(db: Session, exclude_user_id: int = None):
+    """Verifica se há pelo menos um admin ativo no sistema"""
+    query = db.query(User).filter(User.role == "admin", User.is_active == True)
+    if exclude_user_id:
+        query = query.filter(User.id != exclude_user_id)
+    
+    active_admins_count = query.count()
+    return active_admins_count
+
 class UserCreate(BaseModel):
     username: str
     email: str = None
     password: str
     role: str = "user"
+    is_active: bool = True
+
+class UserUpdate(BaseModel):
+    username: str = None
+    email: str = None
+    password: str = None
+    role: str = None
+    is_active: bool = None
 
 class UserResponse(BaseModel):
     id: int
@@ -84,7 +101,7 @@ async def create_user(
         email=user_data.email,
         hashed_password=hashed_password,
         role=user_data.role,
-        is_active=True
+        is_active=user_data.is_active
     )
     
     db.add(new_user)
@@ -92,6 +109,63 @@ async def create_user(
     db.refresh(new_user)
     
     return UserResponse.from_orm(new_user)
+
+@router.put("/{user_id}", response_model=UserResponse)
+async def update_user(
+    user_id: int,
+    user_data: UserUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Not enough permissions")
+    
+    # Find the user to update
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    # Prevent admin from demoting themselves
+    if user.id == current_user.id and user_data.role == "user":
+        raise HTTPException(status_code=400, detail="Cannot change your own role to user")
+    
+    # Check if this would leave no active admin
+    if user.role == "admin" and user.is_active and user_data.role == "user":
+        # User is currently an active admin and we're trying to change them to user
+        active_admins_count = check_minimum_admin_active(db, user.id)
+        if active_admins_count == 0:
+            raise HTTPException(status_code=400, detail="Cannot change role: must have at least one active admin")
+    
+    # Check if this would deactivate the last active admin
+    if user.role == "admin" and user.is_active and user_data.is_active == False:
+        active_admins_count = check_minimum_admin_active(db, user.id)
+        if active_admins_count == 0:
+            raise HTTPException(status_code=400, detail="Cannot deactivate: must have at least one active admin")
+    
+    # Check for username uniqueness if being updated
+    if user_data.username and user_data.username != user.username:
+        existing_user = db.query(User).filter(User.username == user_data.username).first()
+        if existing_user:
+            raise HTTPException(status_code=400, detail="Username already exists")
+    
+    # Check for email uniqueness if being updated
+    if user_data.email is not None and user_data.email != user.email:
+        existing_email = db.query(User).filter(User.email == user_data.email).first()
+        if existing_email:
+            raise HTTPException(status_code=400, detail="Email already exists")
+    
+    # Update user fields
+    update_data = user_data.dict(exclude_unset=True)
+    if 'password' in update_data:
+        update_data['hashed_password'] = get_password_hash(update_data.pop('password'))
+    
+    for field, value in update_data.items():
+        setattr(user, field, value)
+    
+    db.commit()
+    db.refresh(user)
+    
+    return UserResponse.from_orm(user)
 
 @router.delete("/{user_id}")
 async def delete_user(
@@ -108,6 +182,12 @@ async def delete_user(
     
     if user.id == current_user.id:
         raise HTTPException(status_code=400, detail="Cannot delete yourself")
+    
+    # Check if deleting this user would leave no active admin
+    if user.role == "admin" and user.is_active:
+        active_admins_count = check_minimum_admin_active(db, user.id)
+        if active_admins_count == 0:
+            raise HTTPException(status_code=400, detail="Cannot delete: must have at least one active admin")
     
     db.delete(user)
     db.commit()

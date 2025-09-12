@@ -14,7 +14,19 @@
 .app-shell.collapsed{ grid-template-columns: var(--sidebar-collapsed) 1fr; }
 .app-shell.collapsed.no-sidebar{ grid-template-columns: 1fr; }
 .app-shell .inicio-menu{ position:sticky; top:0; height:100vh; }
-.app-shell .app-content{ padding:0; min-height:100vh; }
-.app-content{ transition: padding var(--transition-std), opacity 180ms ease; will-change: padding, opacity, transform; }
+.app-shell .app-content{ 
+  padding:0; 
+  min-height:100vh; 
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+.app-content{ 
+  transition: padding var(--transition-std), opacity 180ms ease; 
+  will-change: padding, opacity, transform;
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+}
 .content-animating{ animation: contentShift 260ms ease; }
 @keyframes contentShift{ 0%{ opacity:0.4; transform:translateX(6px);} 100%{ opacity:1; transform:translateX(0);} }

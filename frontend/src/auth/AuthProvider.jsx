@@ -18,21 +18,28 @@ export function AuthProvider({children}){
 
   // initialize auth + inactivity window
   useEffect(()=>{
+    console.log('AuthProvider initializing...')
     try{
       const a = getAuth()
+      console.log('Auth data from storage:', a)
       const last = parseInt(localStorage.getItem(LAST_ACTIVITY_KEY)||'0',10)
       const now = Date.now()
       if(a){
         // if last activity older than timeout, clear session
         if(last && (now - last) > INACTIVITY_MS){
+          console.log('Session expired, clearing auth')
           clearAuth()
         }else{
+          console.log('Setting user:', { username: a.username, role: a.role })
           setUser({ username: a.username, role: a.role })
           activityRef.current = last || now
           localStorage.setItem(LAST_ACTIVITY_KEY, String(activityRef.current))
         }
+      } else {
+        console.log('No auth data found')
       }
     }finally{
+      console.log('Setting authLoading to false')
       setAuthLoading(false)
     }
   }, [])
