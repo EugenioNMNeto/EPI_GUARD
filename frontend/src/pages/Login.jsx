@@ -1,4 +1,4 @@
-import React, {useState} from 'react'
+import React, {useState, useEffect} from 'react'
 import { useNavigate } from 'react-router-dom'
 import api, { saveAuth } from '../api/api'
 import { useAuth } from '../auth/AuthProvider'
@@ -14,6 +14,28 @@ const BrandLogo = () => (
 )
 
 export default function Login(){
+  useEffect(()=>{
+    // apply decorative background while this component is mounted
+    try{
+      const imgs = ['/tela_login1.png','/tela_login2.png']
+      const pick = imgs[Math.floor(Math.random()*imgs.length)]
+      
+      // Set the background image dynamically
+      document.body.style.setProperty('--login-bg-image', `url('${pick}')`);
+      
+      // Force a reflow to ensure background is applied
+      document.body.offsetHeight;
+    }catch(e){
+      console.error('Error setting login background:', e);
+    }
+    return ()=>{
+      // cleanup: remove the custom property
+      try{ 
+        document.body.style.removeProperty('--login-bg-image');
+      }catch(e){}
+    }
+  },[])
+
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -36,8 +58,8 @@ export default function Login(){
       })
 
   saveAuth(res.data)
-      setUser({ username: res.data.username, role: res.data.role })
-      navigate('/dashboard')
+  setUser({ username: res.data.username, role: res.data.role })
+  navigate('/inicio')
     }catch(err){
       setError(err?.response?.data?.detail || 'Falha ao logar')
     }
@@ -75,15 +97,15 @@ export default function Login(){
                 <button type="button" className="suffix-btn" onClick={()=>setShow(s=>!s)} aria-label={show? 'Ocultar senha':'Mostrar senha'} disabled={loading}>
                   {show ? (
                     <svg className="suffix-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden>
+                      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" stroke="#E5E7EB" strokeWidth="2"/>
+                      <circle cx="12" cy="12" r="3" fill="#E5E7EB"/>
+                    </svg>
+                  ) : (
+                    <svg className="suffix-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden>
                       <path d="M3 3l18 18" stroke="#E5E7EB" strokeWidth="2" strokeLinecap="round"/>
                       <path d="M10.58 10.58A3 3 0 0 0 12 15a3 3 0 0 0 2.83-3.76" stroke="#E5E7EB" strokeWidth="2" strokeLinecap="round"/>
                       <path d="M2 12s3.5-7 10-7 10 7 10 7a16.6 16.6 0 0 1-3.22 3.67" stroke="#E5E7EB" strokeWidth="2" strokeLinecap="round"/>
                       <path d="M6.62 17.38A16.5 16.5 0 0 1 2 12" stroke="#E5E7EB" strokeWidth="2" strokeLinecap="round"/>
-                    </svg>
-                  ) : (
-                    <svg className="suffix-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden>
-                      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" stroke="#E5E7EB" strokeWidth="2"/>
-                      <circle cx="12" cy="12" r="3" fill="#E5E7EB"/>
                     </svg>
                   )}
                 </button>

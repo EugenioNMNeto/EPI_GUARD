@@ -1,0 +1,20 @@
+@import './theme.css';
+
+.app-shell{ 
+  display:grid; 
+  grid-template-columns: var(--sidebar-width) 1fr; 
+  min-height:100vh; 
+  background:var(--color-bg); 
+  transition: grid-template-columns var(--transition-std); 
+}
+.app-shell.no-sidebar{ 
+  grid-template-columns: 1fr; 
+  background: transparent !important; 
+}
+.app-shell.collapsed{ grid-template-columns: var(--sidebar-collapsed) 1fr; }
+.app-shell.collapsed.no-sidebar{ grid-template-columns: 1fr; }
+.app-shell .inicio-menu{ position:sticky; top:0; height:100vh; }
+.app-shell .app-content{ padding:0; min-height:100vh; }
+.app-content{ transition: padding var(--transition-std), opacity 180ms ease; will-change: padding, opacity, transform; }
+.content-animating{ animation: contentShift 260ms ease; }
+@keyframes contentShift{ 0%{ opacity:0.4; transform:translateX(6px);} 100%{ opacity:1; transform:translateX(0);} }

@@ -16,18 +16,23 @@ body{
   min-height:100vh;
   color:var(--text);
   font-family:Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, Noto Sans, "Apple Color Emoji", "Segoe UI Emoji";
+  background-attachment: fixed, fixed;
+}
+
+/* Ensure login page background takes precedence */
+body:has(.login-grid) {
   background-image:
     linear-gradient(100deg,
       rgba(10,10,11,0.98) 0%,
       rgba(10,10,11,0.92) 30%,
       rgba(10,10,11,0.78) 60%,
       rgba(10,10,11,0.45) 85%,
-      rgba(10,10,11,0.18) 100%);
+      rgba(10,10,11,0.18) 100%),
+    var(--login-bg-image, url('/tela_login1.png'));
   background-size: 100% 100%, cover;
   background-position: 0 0, center;
   background-repeat: no-repeat, no-repeat;
-  background-attachment: scroll, scroll;
-  background-color: #0a0a0b;
+  background-attachment: fixed, fixed;
 }
 
 .login-grid{display:grid;grid-template-columns:1fr;height:100vh}

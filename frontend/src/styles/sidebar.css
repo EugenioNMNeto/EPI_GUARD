@@ -1,0 +1,40 @@
+@import './theme.css';
+
+.inicio-menu{ width:var(--sidebar-width); background:var(--color-surface); color:var(--color-text); padding:20px; border-right:1px solid rgba(30,58,138,0.08); transition: width var(--transition-std), background-color 200ms ease; z-index:var(--z-sidebar); border-top-right-radius:18px; border-bottom-right-radius:18px; }
+.inicio-menu.collapsed{ width:var(--sidebar-collapsed); padding:8px 6px; }
+.menu-inner{ display:flex; flex-direction:column; height:100%; padding-top:20px; gap:8px; }
+.inicio-menu nav{ margin-top:12px; display:flex; flex-direction:column; gap:6px; }
+.inicio-menu nav a{ color:var(--color-accent-soft); text-decoration:none; padding:8px 10px; display:flex; align-items:center; gap:12px; border-radius:6px; transition: background 180ms ease, color 160ms ease, padding-left var(--transition-std); white-space:nowrap; overflow:hidden; position:relative; }
+.inicio-menu nav a:hover{ color:var(--color-accent-hover); background: rgba(127,177,255,0.04); }
+.inicio-menu nav a .icon{ width:18px; height:18px; flex:0 0 18px; opacity:0.95; }
+.inicio-menu nav a.active{ background: rgba(127,177,255,0.06); color:#eaf6ff }
+.inicio-menu.collapsed nav a{ justify-content:flex-start; padding:8px 14px }
+.inicio-menu nav a .label{ transition: opacity 160ms ease, transform 200ms cubic-bezier(.2,.9,.2,1); }
+.inicio-menu.collapsed nav a .label{ opacity:0; transform:translateX(-4px); pointer-events:none }
+.inicio-menu:not(.collapsed) nav a .label{ opacity:1; transform:translateX(0) }
+/* Hover-expand: quando colapsado, expandir visualmente ao passar mouse */
+.inicio-menu.collapsed:hover{ width:var(--sidebar-width); }
+.inicio-menu.collapsed:hover nav a{ justify-content:flex-start; }
+.inicio-menu.collapsed:hover nav a .label{ opacity:1; transform:translateX(0); }
+.menu-toggle{ display:flex; align-items:center; justify-content:flex-end; margin-bottom:8px; color:var(--color-text-muted); }
+.menu-toggle button{ background:transparent; border:0; color:inherit; cursor:pointer }
+.sb-shimmer-group{ display:flex; flex-direction:column; gap:8px; padding:4px 0 12px }
+.sb-shimmer-item{ height:36px; border-radius:8px; background:linear-gradient(110deg,#151a22 8%,#1f242c 18%, #151a22 33%); background-size:200% 100%; animation:sbShimmer 1.2s linear infinite; }
+@keyframes sbShimmer{ to{ background-position:-200% 0 } }
+.sb-sub{ margin-top:6px; }
+.sb-sub-toggle{ width:100%; background:transparent; border:0; color:var(--color-accent-soft); display:flex; align-items:center; gap:12px; font:inherit; cursor:pointer; padding:8px 10px; border-radius:6px; text-align:left; transition:background 180ms; }
+.sb-sub-toggle:hover{ background: rgba(127,177,255,0.06); color:var(--color-accent-hover) }
+.sb-sub.open > .sb-sub-toggle{ background: rgba(127,177,255,0.06); }
+.sb-sub-items{ display:flex; flex-direction:column; gap:4px; padding:6px 0 4px 38px; }
+.sb-sub-items a{ color:var(--color-text-muted); text-decoration:none; font-size:13px; padding:4px 6px; border-radius:4px; }
+.sb-sub-items a:hover{ color:var(--color-text); background:rgba(127,177,255,0.07) }
+.sb-sub-items a.active{ color:#eaf6ff; background:rgba(127,177,255,0.10) }
+@keyframes sbFadeIn{ from{ opacity:0; transform:translateY(-50%) translateX(-4px);} to{ opacity:1; transform:translateY(-50%) translateX(0);} }
+
+/* Popover Configurações (modo colapsado) */
+.sb-popover{ z-index:3001; animation: sbPop 140ms ease; }
+.sb-popover-inner{ background:var(--color-surface-alt); border:1px solid rgba(255,255,255,0.08); padding:10px 12px; border-radius:12px; display:flex; flex-direction:column; gap:6px; min-width:160px; box-shadow:0 8px 28px -6px rgba(0,0,0,0.55); }
+.sb-popover-inner a{ color:var(--color-text-muted); text-decoration:none; font-size:13px; padding:6px 8px; border-radius:6px; }
+.sb-popover-inner a:hover{ background:rgba(127,177,255,0.08); color:var(--color-text); }
+.sb-popover-inner a.active{ background:rgba(127,177,255,0.14); color:#eaf6ff; }
+@keyframes sbPop{ from{ opacity:0; transform:translateY(-4px); } to{ opacity:1; transform:translateY(0); } }
