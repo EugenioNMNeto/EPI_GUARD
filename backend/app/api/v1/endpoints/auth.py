@@ -16,12 +16,14 @@ class UserCreate(BaseModel):
     username: str
     password: str
     email: Optional[str] = None
+    phone: Optional[str] = None  # NOVO CAMPO
     role: str = "user"
 
 class UserResponse(BaseModel):
     id: int
     username: str
     email: Optional[str]
+    phone: Optional[str]  # NOVO CAMPO
     role: str
     is_active: bool
 
@@ -43,6 +45,7 @@ async def register_user(user_data: UserCreate, db: Session = Depends(get_db)):
     new_user = User(
         username=user_data.username,
         email=user_data.email,
+        phone=user_data.phone,  # NOVO CAMPO
         hashed_password=hashed_password,
         role=user_data.role
     )

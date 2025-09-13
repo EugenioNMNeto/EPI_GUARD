@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from typing import List
-from pydantic import BaseModel
-from datetime import datetime  # Adicione esta importação
+from typing import List, Optional
+from pydantic import BaseModel, ConfigDict
+from datetime import datetime
 
 from app.db.session import get_db
 from app.db.base import User
@@ -15,40 +15,44 @@ def check_minimum_admin_active(db: Session, exclude_user_id: int = None):
     query = db.query(User).filter(User.role == "admin", User.is_active == True)
     if exclude_user_id:
         query = query.filter(User.id != exclude_user_id)
-    
-    active_admins_count = query.count()
-    return active_admins_count
+    return query.count()
+
+# ------- Schemas (Pydantic v2) -------
 
 class UserCreate(BaseModel):
     username: str
-    email: str = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
     password: str
     role: str = "user"
     is_active: bool = True
 
 class UserUpdate(BaseModel):
-    username: str = None
-    email: str = None
-    password: str = None
-    role: str = None
-    is_active: bool = None
+    username: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    password: Optional[str] = None
+    role: Optional[str] = None
+    is_active: Optional[bool] = None
 
 class UserResponse(BaseModel):
     id: int
     username: str
-    email: str
+    email: Optional[str] = None
+    phone: Optional[str] = None
     role: str
     is_active: bool
-    created_at: datetime  # Mude de str para datetime
+    created_at: datetime
 
-    class Config:
-        from_attributes = True
+    # Pydantic v2: substitui orm_mode=True
+    model_config = ConfigDict(from_attributes=True)
+
+# ------- Endpoints -------
 
 @router.get("/me", response_model=UserResponse)
-async def read_users_me(
-    current_user: User = Depends(get_current_user)
-):
-    return UserResponse.from_orm(current_user)
+async def read_users_me(current_user: User = Depends(get_current_user)):
+    # Pydantic v2
+    return UserResponse.model_validate(current_user, from_attributes=True)
 
 @router.get("/", response_model=List[UserResponse])
 async def read_users(
@@ -56,140 +60,125 @@ async def read_users(
     db: Session = Depends(get_db),
     skip: int = 0,
     limit: int = 100,
-    search: str = None
+    search: Optional[str] = None,
 ):
     if current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Not enough permissions")
-    
+
     query = db.query(User)
-    
     if search:
         query = query.filter(
             (User.username.ilike(f"%{search}%")) |
-            (User.email.ilike(f"%{search}%"))
+            (User.email.ilike(f"%{search}%")) |
+            (User.phone.ilike(f"%{search}%"))
         )
-    
+
     users = query.offset(skip).limit(limit).all()
-    return [UserResponse.from_orm(user) for user in users]
+    return [UserResponse.model_validate(u, from_attributes=True) for u in users]
 
 @router.post("/", response_model=UserResponse)
 async def create_user(
     user_data: UserCreate,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     if current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Not enough permissions")
-    
-    # Check if username already exists
-    existing_user = db.query(User).filter(User.username == user_data.username).first()
-    if existing_user:
+
+    # username único
+    if db.query(User).filter(User.username == user_data.username).first():
         raise HTTPException(status_code=400, detail="Username already exists")
-    
-    # Check if email already exists (if provided)
-    if user_data.email:
-        existing_email = db.query(User).filter(User.email == user_data.email).first()
-        if existing_email:
-            raise HTTPException(status_code=400, detail="Email already exists")
-    
-    # Hash the password
+
+    # email único (se informado)
+    if user_data.email and db.query(User).filter(User.email == user_data.email).first():
+        raise HTTPException(status_code=400, detail="Email already exists")
+
     hashed_password = get_password_hash(user_data.password)
-    
-    # Create new user
+
     new_user = User(
         username=user_data.username,
         email=user_data.email,
+        phone=user_data.phone,
         hashed_password=hashed_password,
         role=user_data.role,
-        is_active=user_data.is_active
+        is_active=user_data.is_active,
     )
-    
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
-    
-    return UserResponse.from_orm(new_user)
+
+    return UserResponse.model_validate(new_user, from_attributes=True)
 
 @router.put("/{user_id}", response_model=UserResponse)
 async def update_user(
     user_id: int,
     user_data: UserUpdate,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     if current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Not enough permissions")
-    
-    # Find the user to update
+
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    
-    # Prevent admin from demoting themselves
+
+    # impedir se auto rebaixar
     if user.id == current_user.id and user_data.role == "user":
         raise HTTPException(status_code=400, detail="Cannot change your own role to user")
-    
-    # Check if this would leave no active admin
+
+    # não deixar sem admin ativo
     if user.role == "admin" and user.is_active and user_data.role == "user":
-        # User is currently an active admin and we're trying to change them to user
-        active_admins_count = check_minimum_admin_active(db, user.id)
-        if active_admins_count == 0:
+        if check_minimum_admin_active(db, user.id) == 0:
             raise HTTPException(status_code=400, detail="Cannot change role: must have at least one active admin")
-    
-    # Check if this would deactivate the last active admin
-    if user.role == "admin" and user.is_active and user_data.is_active == False:
-        active_admins_count = check_minimum_admin_active(db, user.id)
-        if active_admins_count == 0:
+
+    if user.role == "admin" and user.is_active and user_data.is_active is False:
+        if check_minimum_admin_active(db, user.id) == 0:
             raise HTTPException(status_code=400, detail="Cannot deactivate: must have at least one active admin")
-    
-    # Check for username uniqueness if being updated
+
+    # username único (se alterar)
     if user_data.username and user_data.username != user.username:
-        existing_user = db.query(User).filter(User.username == user_data.username).first()
-        if existing_user:
+        if db.query(User).filter(User.username == user_data.username).first():
             raise HTTPException(status_code=400, detail="Username already exists")
-    
-    # Check for email uniqueness if being updated
+
+    # email único (se alterar)
     if user_data.email is not None and user_data.email != user.email:
-        existing_email = db.query(User).filter(User.email == user_data.email).first()
-        if existing_email:
+        if db.query(User).filter(User.email == user_data.email).first():
             raise HTTPException(status_code=400, detail="Email already exists")
-    
-    # Update user fields
-    update_data = user_data.dict(exclude_unset=True)
-    if 'password' in update_data:
-        update_data['hashed_password'] = get_password_hash(update_data.pop('password'))
-    
+
+    # aplicar updates
+    update_data = user_data.model_dump(exclude_unset=True)  # v2
+    if "password" in update_data:
+        update_data["hashed_password"] = get_password_hash(update_data.pop("password"))
+
     for field, value in update_data.items():
         setattr(user, field, value)
-    
+
     db.commit()
     db.refresh(user)
-    
-    return UserResponse.from_orm(user)
+
+    return UserResponse.model_validate(user, from_attributes=True)
 
 @router.delete("/{user_id}")
 async def delete_user(
     user_id: int,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     if current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Not enough permissions")
-    
+
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    
+
     if user.id == current_user.id:
         raise HTTPException(status_code=400, detail="Cannot delete yourself")
-    
-    # Check if deleting this user would leave no active admin
+
     if user.role == "admin" and user.is_active:
-        active_admins_count = check_minimum_admin_active(db, user.id)
-        if active_admins_count == 0:
+        if check_minimum_admin_active(db, user.id) == 0:
             raise HTTPException(status_code=400, detail="Cannot delete: must have at least one active admin")
-    
+
     db.delete(user)
     db.commit()
-    
     return {"message": "User deleted successfully"}
