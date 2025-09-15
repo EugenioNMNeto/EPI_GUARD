@@ -1,8 +1,13 @@
 import React, { useState, useEffect } from 'react'
 import { FiPlus, FiTrash2, FiEdit, FiSearch, FiUser, FiMail, FiShield } from 'react-icons/fi'
+import InputMask from 'react-input-mask'
 import api from '../api/api'
 import { useAuth } from '../auth/AuthProvider'
 import '../styles/usuarios.css'
+import Toast from '../components/Toast'
+
+// Tooltip text centralized for easy translation
+export const ROLE_TOOLTIP_TEXT = 'Administrador: acesso completo — pode gerenciar usuários, câmeras e configurações do sistema. Usuário: acesso limitado — visualiza câmeras e alertas, sem permissões administrativas.'
 
 export default function Usuarios() {
   const { user } = useAuth()
@@ -18,6 +23,7 @@ export default function Usuarios() {
   const [formData, setFormData] = useState({
     username: '',
     email: '',
+    phone: '',
     password: '',
     role: 'user',
     is_active: true
@@ -26,6 +32,8 @@ export default function Usuarios() {
   const [submitting, setSubmitting] = useState(false)
   const [showLastAdminWarning, setShowLastAdminWarning] = useState(false)
   const [lastAdminUser, setLastAdminUser] = useState(null)
+  const [updatingUserId, setUpdatingUserId] = useState(null)
+  const [toast, setToast] = useState({ visible: false, message: '', type: 'info' })
 
   useEffect(() => {
     loadUsers()
@@ -40,7 +48,7 @@ export default function Usuarios() {
         } else if (showEditModal) {
           setShowEditModal(false)
           setEditingUser(null)
-          setFormData({ username: '', email: '', password: '', role: 'user', is_active: true })
+          setFormData({ username: '', email: '', phone: '', password: '', role: 'user' })
         } else if (showDeleteModal) {
           setShowDeleteModal(false)
         } else if (showLastAdminWarning) {
@@ -107,7 +115,7 @@ export default function Usuarios() {
     try {
       await api.post('/users/', formData)
       setShowCreateModal(false)
-      setFormData({ username: '', email: '', password: '', role: 'user', is_active: true })
+  setFormData({ username: '', email: '', phone: '', password: '', role: 'user' })
       loadUsers()
     } catch (err) {
       if (err.response?.data?.detail) {
@@ -140,7 +148,7 @@ export default function Usuarios() {
       await api.put(`/users/${editingUser.id}`, formData)
       setShowEditModal(false)
       setEditingUser(null)
-      setFormData({ username: '', email: '', password: '', role: 'user', is_active: true })
+  setFormData({ username: '', email: '', phone: '', password: '', role: 'user' })
       loadUsers()
     } catch (err) {
       if (err.response?.data?.detail) {
@@ -179,14 +187,42 @@ export default function Usuarios() {
     }
   }
 
+  // Toggle active status from table
+  const handleToggleActive = async (user) => {
+    // if turning off, check admin rules
+    const newValue = !user.is_active
+    if (wouldViolateMinimumAdmin('update', user, { is_active: newValue })) {
+      setError('Não é possível desativar este usuário. Deve haver pelo menos um Administrador ativo no sistema.')
+      return
+    }
+
+    // optimistic update
+    setUpdatingUserId(user.id)
+    const previous = users
+    setUsers(users.map(u => u.id === user.id ? { ...u, is_active: newValue } : u))
+
+    try {
+      await api.put(`/users/${user.id}`, { is_active: newValue })
+      setUpdatingUserId(null)
+      setToast({ visible: true, message: `Usuário ${newValue ? 'ativado' : 'desativado'} com sucesso`, type: 'success' })
+    } catch (err) {
+      // revert
+      setUsers(previous)
+      setError('Erro ao atualizar status do usuário')
+      console.error('Error toggling user active:', err)
+      setUpdatingUserId(null)
+    }
+  }
+
   const filteredUsers = users.filter(user =>
     user.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (user.email && user.email.toLowerCase().includes(searchTerm.toLowerCase()))
+    (user.email && user.email.toLowerCase().includes(searchTerm.toLowerCase())) ||
+    (user.phone && user.phone.toLowerCase().includes(searchTerm.toLowerCase()))
   )
 
   const getRoleBadge = (role) => {
     const badges = {
-      admin: { label: 'Admin', class: 'role-admin' },
+  admin: { label: 'Administrador', class: 'role-admin' },
       user: { label: 'Usuário', class: 'role-user' }
     }
     return badges[role] || { label: role, class: 'role-user' }
@@ -254,8 +290,9 @@ export default function Usuarios() {
                 <tr>
                   <th>Usuário</th>
                   <th>Email</th>
+                  <th>Telefone</th>
                   <th>Função</th>
-                  <th>Status</th>
+                  <th>Ativo</th>
                   <th>Data de Criação</th>
                   <th>Ações</th>
                 </tr>
@@ -276,14 +313,24 @@ export default function Usuarios() {
                       </div>
                     </td>
                     <td>
+                      <span>{user.phone || 'Não informado'}</span>
+                    </td>
+                    <td>
                       <span className={`role-badge ${getRoleBadge(user.role).class}`}>
                         {getRoleBadge(user.role).label}
                       </span>
                     </td>
                     <td>
-                      <span className={`status-badge ${user.is_active ? 'active' : 'inactive'}`}>
-                        {user.is_active ? 'Ativo' : 'Inativo'}
-                      </span>
+                      <div className="status-toggle">
+                        <button
+                          className={`toggle-btn ${user.is_active ? 'on' : 'off'}`}
+                          onClick={() => handleToggleActive(user)}
+                          disabled={updatingUserId === user.id}
+                          title={user.is_active ? 'Desativar usuário' : 'Ativar usuário'}
+                        >
+                          <span className="toggle-knob" />
+                        </button>
+                      </div>
                     </td>
                     <td>
                       {new Date(user.created_at).toLocaleDateString('pt-BR')}
@@ -298,6 +345,7 @@ export default function Usuarios() {
                             setFormData({
                               username: user.username,
                               email: user.email || '',
+                              phone: user.phone || '',
                               password: '',
                               role: user.role,
                               is_active: user.is_active
@@ -397,6 +445,19 @@ export default function Usuarios() {
                 </div>
 
                 <div className="form-group">
+                  <label htmlFor="phone">Telefone</label>
+                  <InputMask
+                    mask="(99) 99999-9999"
+                    value={formData.phone}
+                    onChange={(e) => setFormData({...formData, phone: e.target.value})}
+                    disabled={submitting}
+                  >
+                    {(inputProps) => <input {...inputProps} id="phone" type="tel" />}
+                  </InputMask>
+                  {formErrors.phone && <span className="field-error">{formErrors.phone}</span>}
+                </div>
+
+                <div className="form-group">
                   <label htmlFor="password">Senha *</label>
                   <input
                     id="password"
@@ -410,31 +471,51 @@ export default function Usuarios() {
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="role">Função *</label>
-                  <select
-                    id="role"
-                    value={formData.role}
-                    onChange={(e) => setFormData({...formData, role: e.target.value})}
-                    disabled={submitting}
-                  >
-                    <option value="user">Usuário</option>
-                    <option value="admin">Administrador</option>
-                  </select>
+                  <label>Função *
+                    <span className="role-tooltip" aria-hidden>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden>
+                        <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="1.2" fill="rgba(255,255,255,0.03)" />
+                        <path d="M11 10h1v6h1" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                        <path d="M12 8h.01" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                      <span className="tooltip-text">{ROLE_TOOLTIP_TEXT}</span>
+                    </span>
+                  </label>
+                  <div className="role-toggle">
+                    <button
+                      type="button"
+                      className={`role-option ${formData.role === 'user' ? 'selected' : ''}`}
+                      onClick={() => setFormData({...formData, role: 'user'})}
+                      disabled={submitting}
+                    >
+                      Usuário
+                    </button>
+                    <button
+                      type="button"
+                      className={`role-option ${formData.role === 'admin' ? 'selected' : ''}`}
+                      onClick={() => setFormData({...formData, role: 'admin'})}
+                      disabled={submitting}
+                    >
+                      Administrador
+                    </button>
+                  </div>
                   {formErrors.role && <span className="field-error">{formErrors.role}</span>}
                 </div>
 
-                <div className="form-group">
-                  <label htmlFor="is_active">Status *</label>
-                  <select
-                    id="is_active"
-                    value={formData.is_active}
-                    onChange={(e) => setFormData({...formData, is_active: e.target.value === 'true'})}
-                    disabled={submitting}
-                  >
-                    <option value={true}>Ativo</option>
-                    <option value={false}>Inativo</option>
-                  </select>
-                </div>
+                {showEditModal && (
+                  <div className="form-group">
+                    <label htmlFor="is_active">Status *</label>
+                    <select
+                      id="is_active"
+                      value={formData.is_active}
+                      onChange={(e) => setFormData({...formData, is_active: e.target.value === 'true'})}
+                      disabled={submitting}
+                    >
+                      <option value={true}>Ativo</option>
+                      <option value={false}>Inativo</option>
+                    </select>
+                  </div>
+                )}
               </div>
               <div className="modal-footer">
                 <button
@@ -462,11 +543,11 @@ export default function Usuarios() {
       {showEditModal && editingUser && (
         <div 
           className="modal-overlay" 
-          onClick={() => {
-            setShowEditModal(false)
-            setEditingUser(null)
-            setFormData({ username: '', email: '', password: '', role: 'user', is_active: true })
-          }}
+            onClick={() => {
+                  setShowEditModal(false)
+                  setEditingUser(null)
+                  setFormData({ username: '', email: '', password: '', role: 'user' })
+                }}
         >
           <div 
             className="modal" 
@@ -479,7 +560,7 @@ export default function Usuarios() {
                 onClick={() => {
                   setShowEditModal(false)
                   setEditingUser(null)
-                  setFormData({ username: '', email: '', password: '', role: 'user', is_active: true })
+                  setFormData({ username: '', email: '', password: '', role: 'user' })
                 }}
               >
                 ×
@@ -530,31 +611,51 @@ export default function Usuarios() {
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="edit-role">Função *</label>
-                  <select
-                    id="edit-role"
-                    value={formData.role}
-                    onChange={(e) => setFormData({...formData, role: e.target.value})}
+                  <label htmlFor="edit-phone">Telefone</label>
+                  <InputMask
+                    mask="(99) 99999-9999"
+                    value={formData.phone}
+                    onChange={(e) => setFormData({...formData, phone: e.target.value})}
                     disabled={submitting}
                   >
-                    <option value="user">Usuário</option>
-                    <option value="admin">Administrador</option>
-                  </select>
-                  {formErrors.role && <span className="field-error">{formErrors.role}</span>}
+                    {(inputProps) => <input {...inputProps} id="edit-phone" type="tel" />}
+                  </InputMask>
+                  {formErrors.phone && <span className="field-error">{formErrors.phone}</span>}
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="edit-is_active">Status *</label>
-                  <select
-                    id="edit-is_active"
-                    value={formData.is_active}
-                    onChange={(e) => setFormData({...formData, is_active: e.target.value === 'true'})}
-                    disabled={submitting}
-                  >
-                    <option value={true}>Ativo</option>
-                    <option value={false}>Inativo</option>
-                  </select>
+                  <label>Função *
+                    <span className="role-tooltip" aria-hidden>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden>
+                        <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="1.2" fill="rgba(255,255,255,0.03)" />
+                        <path d="M11 10h1v6h1" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                        <path d="M12 8h.01" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                      <span className="tooltip-text">{ROLE_TOOLTIP_TEXT}</span>
+                    </span>
+                  </label>
+                  <div className="role-toggle">
+                    <button
+                      type="button"
+                      className={`role-option ${formData.role === 'user' ? 'selected' : ''}`}
+                      onClick={() => setFormData({...formData, role: 'user'})}
+                      disabled={submitting}
+                    >
+                      Usuário
+                    </button>
+                    <button
+                      type="button"
+                      className={`role-option ${formData.role === 'admin' ? 'selected' : ''}`}
+                      onClick={() => setFormData({...formData, role: 'admin'})}
+                      disabled={submitting}
+                    >
+                      Administrador
+                    </button>
+                  </div>
+                  {formErrors.role && <span className="field-error">{formErrors.role}</span>}
                 </div>
+
+                {/* Status moved to table toggle; no status control in edit modal */}
               </div>
               <div className="modal-footer">
                 <button
@@ -563,7 +664,7 @@ export default function Usuarios() {
                   onClick={() => {
                     setShowEditModal(false)
                     setEditingUser(null)
-                    setFormData({ username: '', email: '', password: '', role: 'user', is_active: true })
+                    setFormData({ username: '', email: '', password: '', role: 'user' })
                   }}
                   disabled={submitting}
                 >
@@ -586,7 +687,7 @@ export default function Usuarios() {
       {showDeleteModal && selectedUser && (
         <div 
           className="modal-overlay" 
-          onClick={() => setShowDeleteModal(false)}
+            onClick={() => setShowDeleteModal(false)}
         >
           <div 
             className="modal modal-small" 
@@ -628,6 +729,14 @@ export default function Usuarios() {
           </div>
         </div>
       )}
+
+      {/* Toast */}
+      <Toast
+        visible={toast.visible}
+        message={toast.message}
+        type={toast.type}
+        onClose={() => setToast({ ...toast, visible: false })}
+      />
 
       {/* Modal de aviso para último admin */}
       {showLastAdminWarning && lastAdminUser && (
