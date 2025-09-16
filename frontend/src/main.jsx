@@ -9,11 +9,8 @@ import Dashboard from './pages/Dashboard'
 import Inicio from './pages/Inicio'
 import Cameras from './pages/Cameras'
 import Usuarios from './pages/Usuarios'
+import Departamentos from './pages/Departamentos'
 import RequireRole from './auth/RequireRole'
-import ConfiguracoesLayout from './pages/Configuracoes'
-import Geral from './pages/configuracoes/Geral'
-import Seguranca from './pages/configuracoes/Seguranca'
-import Alertas from './pages/configuracoes/Alertas'
 import AuthProvider from './auth/AuthProvider'
 import RequireAuth from './auth/RequireAuth'
 
@@ -30,11 +27,7 @@ createRoot(document.getElementById('root')).render(
             <Route path="dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
             <Route path="cameras" element={<RequireAuth><Cameras /></RequireAuth>} />
             <Route path="usuarios" element={<RequireAuth><RequireRole role="admin"><Usuarios /></RequireRole></RequireAuth>} />
-            <Route path="configuracoes" element={<RequireAuth><RequireRole role="admin"><ConfiguracoesLayout /></RequireRole></RequireAuth>}>
-              <Route index element={<Geral />} />
-              <Route path="seguranca" element={<Seguranca />} />
-              <Route path="alertas" element={<Alertas />} />
-            </Route>
+            <Route path="departamentos" element={<RequireAuth><RequireRole role="admin"><Departamentos /></RequireRole></RequireAuth>} />
           </Route>
         </Routes>
       </BrowserRouter>

@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { FiHome, FiGrid, FiCamera, FiUsers, FiSettings } from 'react-icons/fi'
+import { FiUser, FiUsers, FiCamera } from 'react-icons/fi'
+import { PiHouseSimpleBold } from 'react-icons/pi'
+import { RiDashboardLine } from 'react-icons/ri'
 import '../styles/sidebar.css'
 import { useAuth } from '../auth/AuthProvider'
 import { clearAuth } from '../api/api'
@@ -61,11 +63,11 @@ export default function Sidebar(){
           )}
           {!authLoading && <>
           <NavLink to="/inicio" className={({isActive})=> isActive? 'active':''} data-label="Início" title="Início">
-            <FiHome className="icon" />
+            <PiHouseSimpleBold className="icon" />
             <span className="label">Início</span>
           </NavLink>
           <NavLink to="/dashboard" className={({isActive})=> isActive? 'active':''} data-label="Dashboard" title="Dashboard">
-            <FiGrid className="icon" />
+            <RiDashboardLine className="icon" />
             <span className="label">Dashboard</span>
           </NavLink>
           <NavLink to="/cameras" className={({isActive})=> isActive? 'active':''} data-label="Câmeras" title="Câmeras">
@@ -74,14 +76,14 @@ export default function Sidebar(){
           </NavLink>
           {user.role !== 'user' && (
             <NavLink to="/usuarios" className={({isActive})=> isActive? 'active':''} data-label="Usuários" title="Usuários">
-              <FiUsers className="icon" />
+              <FiUser className="icon" />
               <span className="label">Usuários</span>
             </NavLink>
           )}
           {user.role !== 'user' && (
-            <NavLink to="/configuracoes" className={({isActive})=> isActive? 'active':''} data-label="Configurações" title="Configurações">
-              <FiSettings className="icon" />
-              <span className="label">Configurações</span>
+            <NavLink to="/departamentos" className={({isActive})=> isActive? 'active':''} data-label="Departamentos" title="Departamentos">
+              <FiUsers className="icon" />
+              <span className="label">Departamentos</span>
             </NavLink>
           )}
           </>}
