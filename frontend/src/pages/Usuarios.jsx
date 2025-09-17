@@ -10,7 +10,7 @@ import Toast from '../components/Toast'
 export const ROLE_TOOLTIP_TEXT = 'Administrador: acesso completo — pode gerenciar usuários, câmeras e configurações do sistema. Usuário: acesso limitado — visualiza câmeras e alertas, sem permissões administrativas.'
 
 export default function Usuarios() {
-  const { user } = useAuth()
+  const { user: currentUser } = useAuth()
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -68,11 +68,9 @@ export default function Usuarios() {
   }, [showCreateModal, showEditModal, showDeleteModal, showLastAdminWarning])
 
   const loadUsers = async () => {
-    console.log('Loading users...')
     try {
       setLoading(true)
       const response = await api.get('/users/')
-      console.log('Users loaded:', response.data)
       setUsers(response.data)
       setError('')
     } catch (err) {
@@ -228,10 +226,7 @@ export default function Usuarios() {
     return badges[role] || { label: role, class: 'role-user' }
   }
 
-  console.log('Usuarios component rendered', { user, users, loading, error })
-
-  if (user?.role !== 'admin') {
-    console.log('User is not admin, showing access denied')
+  if (currentUser?.role !== 'admin') {
     return (
       <div style={{padding:20, minHeight: '100vh', backgroundColor: 'var(--color-bg)'}}>
         <div className="access-denied">
@@ -324,7 +319,13 @@ export default function Usuarios() {
                       <div className="status-toggle">
                         <button
                           className={`toggle-btn ${user.is_active ? 'on' : 'off'}`}
-                          onClick={() => handleToggleActive(user)}
+                          onClick={() => {
+                            if (user.username === currentUser.username) {
+                              setToast({ visible: true, message: 'Não é possível desativar o próprio usuário.', type: 'error' })
+                              return
+                            }
+                            handleToggleActive(user)
+                          }}
                           disabled={updatingUserId === user.id}
                           title={user.is_active ? 'Desativar usuário' : 'Ativar usuário'}
                         >
@@ -359,6 +360,10 @@ export default function Usuarios() {
                           className="btn-action btn-delete"
                           title="Excluir usuário"
                           onClick={() => {
+                            if (user.username === currentUser.username) {
+                              setToast({ visible: true, message: 'Não é possível excluir o próprio usuário.', type: 'error' })
+                              return
+                            }
                             // Check if deletion would violate minimum admin rule
                             if (wouldViolateMinimumAdmin('delete', user)) {
                               setLastAdminUser(user)

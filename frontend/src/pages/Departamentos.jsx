@@ -239,6 +239,11 @@ export default function Departamentos() {
     setShowManageUsersModal(true)
   }
 
+  const openDeleteModal = (department) => {
+    setSelectedDepartment(department)
+    setShowDeleteModal(true)
+  }
+
   const handleManageUsers = async () => {
     if (!selectedDepartmentForUsers) return
 
@@ -304,7 +309,7 @@ export default function Departamentos() {
           loadUsersForCreate()
           setCreateSelectedUserIds(new Set())
         }}>
-          <svg stroke="currentColor" fill="none" stroke-width="2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" height="16" width="16" xmlns="http://www.w3.org/2000/svg"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          <svg stroke="currentColor" fill="none" strokeWidth="2" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round" height="16" width="16" xmlns="http://www.w3.org/2000/svg"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
           Novo Departamento
         </button>
       </div>
@@ -352,19 +357,21 @@ export default function Departamentos() {
                 </td>
                 <td style={{ textAlign: 'center' }}>{dept.quantidade_usuarios || 0}</td>
                 <td style={{ textAlign: 'center' }}>
-                  <button
-                    onClick={() => openEditModal(dept)}
-                    className="btn-action btn-edit"
-                    title="Editar departamento e usuários"
-                  >
-                    <FiEdit size={14} />
-                  </button>
-                  <button
-                    onClick={() => openDeleteModal(dept)}
-                    className="btn-action btn-delete"
-                  >
-                    <FiTrash2 size={14} />
-                  </button>
+                  <div className="action-buttons">
+                    <button
+                      onClick={() => openEditModal(dept)}
+                      className="btn-action btn-edit"
+                      title="Editar departamento e usuários"
+                    >
+                      <FiEdit size={14} />
+                    </button>
+                    <button
+                      onClick={() => openDeleteModal(dept)}
+                      className="btn-action btn-delete"
+                    >
+                      <FiTrash2 size={14} />
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -526,69 +533,141 @@ export default function Departamentos() {
       {/* Edit Modal */}
       {showEditModal && (
         <div className="modal-overlay" onClick={() => setShowEditModal(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '600px', maxHeight: '80vh', overflow: 'auto' }}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3>Editar Departamento</h3>
+              <button
+                className="modal-close"
+                onClick={() => setShowEditModal(false)}
+              >
+                ×
+              </button>
             </div>
             <form onSubmit={(e) => { e.preventDefault(); handleEdit() }}>
               <div className="modal-body">
+                {formErrors.general && (
+                  <div className="form-error">{formErrors.general}</div>
+                )}
+
                 <div className="form-group">
-                  <label>Nome *</label>
+                  <label htmlFor="edit-nome">Nome do Departamento *</label>
                   <input
+                    id="edit-nome"
                     type="text"
                     value={formData.nome}
-                    onChange={(e) => setFormData({ ...formData, nome: e.target.value })}
+                    onChange={(e) => setFormData({...formData, nome: e.target.value})}
+                    required
+                    disabled={submitting}
+                    placeholder="Digite o nome do departamento"
                   />
                   {formErrors.nome && <span className="field-error">{formErrors.nome}</span>}
                 </div>
+
                 <div className="form-group">
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <input
-                      type="checkbox"
-                      checked={formData.ativo}
-                      onChange={(e) => setFormData({ ...formData, ativo: e.target.checked })}
-                    />
-                    Ativo
-                  </label>
-                </div>
-                
-                {/* User Management Section */}
-                <div className="form-group">
-                  <label>Usuários do Departamento</label>
-                  <p style={{ fontSize: '14px', color: '#64748b', marginBottom: '12px' }}>
-                    Selecione os usuários que devem pertencer a este departamento:
+                  <label>Usuários da Equipe</label>
+                  <p style={{ fontSize: '14px', color: '#666', margin: '4px 0 12px 0' }}>
+                    Selecione os usuários que farão parte desta equipe:
                   </p>
-                  <div className="user-list">
-                    {allUsers.map((usr) => (
-                      <label key={usr.id} className="user-checkbox">
-                        <div className="toggle-switch">
-                          <input
-                            type="checkbox"
-                            checked={selectedUserIds.has(usr.id)}
-                            onChange={(e) => {
-                              const newSelected = new Set(selectedUserIds)
-                              if (e.target.checked) {
-                                newSelected.add(usr.id)
-                              } else {
-                                newSelected.delete(usr.id)
-                              }
-                              setSelectedUserIds(newSelected)
-                            }}
-                          />
-                          <span className="toggle-slider"></span>
+                  <div className="user-selection-list" style={{
+                    maxHeight: '250px',
+                    overflowY: 'auto',
+                    border: '2px solid var(--color-border)',
+                    borderRadius: '12px',
+                    padding: '16px',
+                    background: 'var(--color-bg)',
+                    marginTop: '8px'
+                  }}>
+                    {allUsers.length > 0 ? (
+                      allUsers.map((user) => (
+                        <div key={user.id} className={`user-toggle-item ${selectedUserIds.has(user.id) ? 'selected' : ''}`} style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '14px 18px',
+                          margin: '4px 0',
+                          borderRadius: '10px',
+                          background: selectedUserIds.has(user.id) ? 'linear-gradient(135deg, rgba(37, 99, 235, 0.05), rgba(29, 78, 216, 0.05))' : 'var(--color-surface)',
+                          border: selectedUserIds.has(user.id) ? '2px solid var(--color-accent)' : '2px solid transparent',
+                          cursor: 'pointer',
+                          transition: 'all 0.3s ease',
+                          boxShadow: selectedUserIds.has(user.id) ? '0 0 0 1px rgba(37, 99, 235, 0.2)' : '0 1px 3px rgba(0, 0, 0, 0.1)'
+                        }} onClick={() => {
+                          const newSelected = new Set(selectedUserIds)
+                          if (newSelected.has(user.id)) {
+                            newSelected.delete(user.id)
+                          } else {
+                            newSelected.add(user.id)
+                          }
+                          setSelectedUserIds(newSelected)
+                        }}>
+                          <div style={{ flex: 1 }}>
+                            <div style={{ fontWeight: 600, color: 'var(--color-text)', marginBottom: '2px' }}>{user.username}</div>
+                            <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
+                              {user.email || 'Sem email'} • {user.role === 'admin' ? 'Administrador' : 'Usuário'}
+                            </div>
+                          </div>
+                          <div className={`toggle-switch ${selectedUserIds.has(user.id) ? 'active' : ''}`} style={{
+                            position: 'relative',
+                            width: '44px',
+                            height: '24px',
+                            background: selectedUserIds.has(user.id) ? 'linear-gradient(135deg, #2563eb, #1d4ed8)' : 'var(--color-border)',
+                            borderRadius: '12px',
+                            cursor: 'pointer',
+                            transition: 'all 0.3s ease',
+                            boxShadow: selectedUserIds.has(user.id) ? '0 0 0 2px rgba(37, 99, 235, 0.2)' : 'none'
+                          }}>
+                            <div className="toggle-knob" style={{
+                              position: 'absolute',
+                              top: '2px',
+                              left: selectedUserIds.has(user.id) ? '22px' : '2px',
+                              width: '20px',
+                              height: '20px',
+                              background: 'white',
+                              borderRadius: '50%',
+                              transition: 'all 0.3s ease',
+                              boxShadow: '0 2px 4px rgba(0, 0, 0, 0.2)'
+                            }}></div>
+                          </div>
                         </div>
-                        {usr.username} ({usr.email || 'Sem email'})
-                      </label>
-                    ))}
+                      ))
+                    ) : (
+                      <div style={{ textAlign: 'center', color: 'var(--color-text-muted)', padding: '40px 20px', fontSize: '14px' }}>
+                        <div style={{ fontSize: '24px', marginBottom: '8px' }}>👥</div>
+                        Carregando usuários...
+                      </div>
+                    )}
                   </div>
+                  {selectedUserIds.size > 0 && (
+                    <div className="user-selection-counter" style={{
+                      marginTop: '12px',
+                      padding: '8px 12px',
+                      background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(5, 150, 105, 0.1))',
+                      border: '1px solid rgba(16, 185, 129, 0.2)',
+                      borderRadius: '8px',
+                      fontSize: '12px',
+                      color: '#065f46',
+                      fontWeight: 500
+                    }}>
+                      ✓ {selectedUserIds.size} usuário{selectedUserIds.size !== 1 ? 's' : ''} selecionado{selectedUserIds.size !== 1 ? 's' : ''}
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="modal-footer">
-                <button type="button" className="btn-secondary" onClick={() => { setShowEditModal(false); setEditingDepartment(null); setSelectedUserIds(new Set()); resetForm() }}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => { setShowEditModal(false); setEditingDepartment(null); setSelectedUserIds(new Set()); resetForm() }}
+                  disabled={submitting}
+                >
                   Cancelar
                 </button>
-                <button type="submit" className="btn-primary" disabled={submitting}>
-                  {submitting ? 'Salvando...' : 'Salvar'}
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={submitting}
+                >
+                  {submitting ? 'Salvando...' : 'Salvar Alterações'}
                 </button>
               </div>
             </form>

@@ -192,6 +192,14 @@
   background: rgba(239, 68, 68, 0.2);
 }
 
+/* Action buttons container */
+.action-buttons {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  align-items: center;
+}
+
 .loading {
   display: flex;
   flex-direction: column;

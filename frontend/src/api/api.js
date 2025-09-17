@@ -36,4 +36,16 @@ api.interceptors.request.use(cfg => {
   return cfg
 })
 
+// Handle 401 responses by clearing auth (components will handle redirect)
+api.interceptors.response.use(
+  response => response,
+  error => {
+    if (error.response?.status === 401) {
+      clearAuth()
+      // Don't redirect here - let RequireAuth handle it when user becomes null
+    }
+    return Promise.reject(error)
+  }
+)
+
 export default api
