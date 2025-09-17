@@ -1,10 +1,16 @@
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, JSON
-from sqlalchemy import Column, Integer, String, Boolean, DateTime
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, JSON, ForeignKey, Table
 from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import relationship
 
 from datetime import datetime
 
 Base = declarative_base()
+
+# Association table for many-to-many relationship between users and departments
+user_department = Table('user_department', Base.metadata,
+    Column('user_id', Integer, ForeignKey('users.id'), primary_key=True),
+    Column('department_id', Integer, ForeignKey('departments.id'), primary_key=True)
+)
 
 class User(Base):
     __tablename__ = "users"
@@ -17,6 +23,9 @@ class User(Base):
     is_active = Column(Boolean, default=True)
     role = Column(String, default="user")
     created_at = Column(DateTime, default=datetime.utcnow)
+    
+    # Many-to-many relationship with departments
+    departamentos = relationship("Department", secondary=user_department, back_populates="usuarios")
 
 class Camera(Base):
     __tablename__ = "cameras"
@@ -38,3 +47,14 @@ class Alert(Base):
     description = Column(String)
     timestamp = Column(DateTime, default=datetime.utcnow)
     is_resolved = Column(Boolean, default=False)
+
+class Department(Base):
+    __tablename__ = "departments"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    nome = Column(String, index=True)
+    ativo = Column(Boolean, default=True)
+    criado_em = Column(DateTime, default=datetime.utcnow)
+    
+    # Many-to-many relationship with users
+    usuarios = relationship("User", secondary=user_department, back_populates="departamentos")

@@ -5,7 +5,7 @@ from app.core.config import settings
 # from app.db.base import Base           # não precisa aqui
 # from app.db.session import engine      # não precisa aqui
 
-from app.api.v1.endpoints import auth, users, cameras, alerts, dashboard
+from app.api.v1.endpoints import auth, users, cameras, alerts, dashboard, departments
 
 app = FastAPI(title=settings.PROJECT_NAME, version=settings.VERSION)
 
@@ -31,6 +31,7 @@ app.include_router(users.router, prefix="/api/v1/users", tags=["Users"])
 app.include_router(cameras.router, prefix="/api/v1/cameras", tags=["Câmeras"])
 app.include_router(alerts.router, prefix="/api/v1/alerts", tags=["Alertas"])
 app.include_router(dashboard.router, prefix="/api/v1/dashboard", tags=["Dashboard"])
+app.include_router(departments.router, prefix="/api/v1/departments", tags=["Departamentos"])
 
 @app.get("/")
 async def root():
