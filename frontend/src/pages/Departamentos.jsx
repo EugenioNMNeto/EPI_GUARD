@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react'
-import { FiPlus, FiTrash2, FiEdit, FiSearch } from 'react-icons/fi'
+import { FiTrash2, FiEdit, FiSearch, FiUsers } from 'react-icons/fi'
 import api from '../api/api'
 import { useAuth } from '../auth/AuthProvider'
-import '../styles/usuarios.css' // Reuse the same CSS for now
+import '../styles/departamentos.css' // Dedicated CSS for departments
 import Toast from '../components/Toast'
 
 export default function Departamentos() {
@@ -14,11 +14,16 @@ export default function Departamentos() {
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [showEditModal, setShowEditModal] = useState(false)
+  const [showManageUsersModal, setShowManageUsersModal] = useState(false)
   const [editingDepartment, setEditingDepartment] = useState(null)
   const [selectedDepartment, setSelectedDepartment] = useState(null)
+  const [selectedDepartmentForUsers, setSelectedDepartmentForUsers] = useState(null)
+  const [allUsers, setAllUsers] = useState([])
+  const [departmentUsers, setDepartmentUsers] = useState([])
+  const [selectedUserIds, setSelectedUserIds] = useState(new Set())
+  const [createSelectedUserIds, setCreateSelectedUserIds] = useState(new Set())
   const [formData, setFormData] = useState({
-    name: '',
-    description: ''
+    nome: ''
   })
   const [formErrors, setFormErrors] = useState({})
   const [submitting, setSubmitting] = useState(false)
@@ -40,12 +45,16 @@ export default function Departamentos() {
         } else if (showDeleteModal) {
           setShowDeleteModal(false)
           setSelectedDepartment(null)
+        } else if (showManageUsersModal) {
+          setShowManageUsersModal(false)
+          setSelectedDepartmentForUsers(null)
+          setSelectedUserIds(new Set())
         }
       }
     }
     document.addEventListener('keydown', handleEscKey)
     return () => document.removeEventListener('keydown', handleEscKey)
-  }, [showCreateModal, showEditModal, showDeleteModal])
+  }, [showCreateModal, showEditModal, showDeleteModal, showManageUsersModal])
 
   const loadDepartments = async () => {
     try {
@@ -61,14 +70,57 @@ export default function Departamentos() {
     }
   }
 
+  const loadUsersForManagement = async (department) => {
+    try {
+      // Load all users
+      const usersResponse = await api.get('/users/')
+      setAllUsers(usersResponse.data)
+
+      // Load department details with users
+      const deptResponse = await api.get(`/departments/${department.id}`)
+      setDepartmentUsers(deptResponse.data.usuarios || [])
+
+      // Set selected user IDs
+      const userIds = new Set(deptResponse.data.usuarios.map(u => u.id))
+      setSelectedUserIds(userIds)
+    } catch (err) {
+      console.error('Error loading users for management:', err)
+      setToast({ visible: true, message: 'Erro ao carregar usuários', type: 'error' })
+    }
+  }
+
+  const loadUsersForCreate = async () => {
+    try {
+      const usersResponse = await api.get('/users/')
+      setAllUsers(usersResponse.data)
+    } catch (err) {
+      console.error('Error loading users for create:', err)
+      setToast({ visible: true, message: 'Erro ao carregar usuários', type: 'error' })
+    }
+  }
+
   const handleCreate = async () => {
     if (!validateForm()) return
     try {
       setSubmitting(true)
-      await api.post('/departments', formData)
+      
+      // Create department
+      const response = await api.post('/departments', formData)
+      const newDepartment = response.data
+      
+      // Add selected users to department
+      for (const userId of createSelectedUserIds) {
+        try {
+          await api.post(`/departments/${newDepartment.id}/users/${userId}`)
+        } catch (userErr) {
+          console.error(`Error adding user ${userId} to department:`, userErr)
+        }
+      }
+      
       setToast({ visible: true, message: 'Departamento criado com sucesso!', type: 'success' })
       setShowCreateModal(false)
       resetForm()
+      setCreateSelectedUserIds(new Set())
       loadDepartments()
     } catch (err) {
       setToast({ visible: true, message: 'Erro ao criar departamento', type: 'error' })
@@ -82,10 +134,34 @@ export default function Departamentos() {
     if (!validateForm()) return
     try {
       setSubmitting(true)
+      
+      // Update department name
       await api.put(`/departments/${editingDepartment.id}`, formData)
-      setToast({ visible: true, message: 'Departamento atualizado com sucesso!', type: 'success' })
+      
+      // Handle user management
+      // Get current user IDs in department
+      const currentUserIds = new Set(departmentUsers.map(u => u.id))
+
+      // Users to add
+      const toAdd = Array.from(selectedUserIds).filter(id => !currentUserIds.has(id))
+
+      // Users to remove
+      const toRemove = departmentUsers.filter(u => !selectedUserIds.has(u.id)).map(u => u.id)
+
+      // Perform adds
+      for (const userId of toAdd) {
+        await api.post(`/departments/${editingDepartment.id}/users/${userId}`)
+      }
+
+      // Perform removes
+      for (const userId of toRemove) {
+        await api.delete(`/departments/${editingDepartment.id}/users/${userId}`)
+      }
+
+      setToast({ visible: true, message: 'Departamento e usuários atualizados com sucesso!', type: 'success' })
       setShowEditModal(false)
       setEditingDepartment(null)
+      setSelectedUserIds(new Set())
       resetForm()
       loadDepartments()
     } catch (err) {
@@ -112,10 +188,26 @@ export default function Departamentos() {
     }
   }
 
+  const handleToggleStatus = async (department) => {
+    try {
+      const newStatus = !department.ativo
+      await api.put(`/departments/${department.id}`, { ativo: newStatus })
+      setToast({ 
+        visible: true, 
+        message: `Departamento ${newStatus ? 'ativado' : 'desativado'} com sucesso!`, 
+        type: 'success' 
+      })
+      loadDepartments()
+    } catch (err) {
+      setToast({ visible: true, message: 'Erro ao alterar status do departamento', type: 'error' })
+      console.error('Error toggling department status:', err)
+    }
+  }
+
   const validateForm = () => {
     const errors = {}
-    if (!formData.name.trim()) {
-      errors.name = 'Nome é obrigatório'
+    if (!formData.nome.trim()) {
+      errors.nome = 'Nome é obrigatório'
     }
     setFormErrors(errors)
     return Object.keys(errors).length === 0
@@ -123,125 +215,153 @@ export default function Departamentos() {
 
   const resetForm = () => {
     setFormData({
-      name: '',
-      description: ''
+      nome: ''
     })
     setFormErrors({})
   }
 
-  const openEditModal = (department) => {
+  const openEditModal = async (department) => {
     setEditingDepartment(department)
     setFormData({
-      name: department.name,
-      description: department.description || ''
+      nome: department.nome,
+      ativo: department.ativo
     })
+    
+    // Load users for management
+    await loadUsersForManagement(department)
+    
     setShowEditModal(true)
   }
 
-  const openDeleteModal = (department) => {
-    setSelectedDepartment(department)
-    setShowDeleteModal(true)
+  const openManageUsersModal = async (department) => {
+    setSelectedDepartmentForUsers(department)
+    await loadUsersForManagement(department)
+    setShowManageUsersModal(true)
+  }
+
+  const handleManageUsers = async () => {
+    if (!selectedDepartmentForUsers) return
+
+    try {
+      setSubmitting(true)
+
+      // Get current user IDs in department
+      const currentUserIds = new Set(departmentUsers.map(u => u.id))
+
+      // Users to add
+      const toAdd = Array.from(selectedUserIds).filter(id => !currentUserIds.has(id))
+
+      // Users to remove
+      const toRemove = departmentUsers.filter(u => !selectedUserIds.has(u.id)).map(u => u.id)
+
+      // Perform adds
+      for (const userId of toAdd) {
+        await api.post(`/departments/${selectedDepartmentForUsers.id}/users/${userId}`)
+      }
+
+      // Perform removes
+      for (const userId of toRemove) {
+        await api.delete(`/departments/${selectedDepartmentForUsers.id}/users/${userId}`)
+      }
+
+      setToast({ visible: true, message: 'Usuários atualizados com sucesso!', type: 'success' })
+      setShowManageUsersModal(false)
+      setSelectedDepartmentForUsers(null)
+      setSelectedUserIds(new Set())
+      loadDepartments() // Refresh to update counts
+    } catch (err) {
+      setToast({ visible: true, message: 'Erro ao atualizar usuários', type: 'error' })
+      console.error('Error managing users:', err)
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const filteredDepartments = departments.filter(dept =>
-    dept.name.toLowerCase().includes(searchTerm.toLowerCase())
+    dept.nome.toLowerCase().includes(searchTerm.toLowerCase())
   )
 
   if (loading) {
     return (
-      <div style={{ padding: 32 }}>
-        <div className="loading-spinner">Carregando...</div>
+      <div className="departamentos-container">
+        <div className="loading">
+          <div className="spinner"></div>
+          <p>Carregando...</p>
+        </div>
       </div>
     )
   }
 
   return (
-    <div style={{ padding: 32 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
-        <h2>Departamentos</h2>
-        <button
-          onClick={() => setShowCreateModal(true)}
-          style={{
-            background: 'linear-gradient(90deg,#1e293b,#0f172a)',
-            border: '1px solid rgba(148,163,184,0.18)',
-            color: '#e2e8f0',
-            padding: '10px 16px',
-            borderRadius: 8,
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8
-          }}
-        >
-          <FiPlus size={16} />
+    <div className="departamentos-container">
+      <div className="departamentos-content">
+      <div className="departamentos-header">
+        <div>
+          <h2>Departamentos</h2>
+        </div>
+        <button className="btn-create" onClick={() => { 
+          setShowCreateModal(true)
+          loadUsersForCreate()
+          setCreateSelectedUserIds(new Set())
+        }}>
+          <svg stroke="currentColor" fill="none" stroke-width="2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" height="16" width="16" xmlns="http://www.w3.org/2000/svg"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
           Novo Departamento
         </button>
       </div>
 
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ position: 'relative' }}>
+      <div className="search-bar">
+        <div className="search-input">
           <FiSearch style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
           <input
             type="text"
             placeholder="Buscar departamentos..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '12px 12px 12px 40px',
-              border: '1px solid #e2e8f0',
-              borderRadius: 8,
-              fontSize: 14
-            }}
           />
         </div>
       </div>
 
       {error && (
-        <div style={{ background: '#fee2e2', color: '#dc2626', padding: 12, borderRadius: 8, marginBottom: 16 }}>
+        <div className="error-message">
           {error}
         </div>
       )}
 
-      <div style={{ background: 'white', borderRadius: 8, boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+      <div className="departments-table-container">
+        <table className="departments-table">
           <thead>
-            <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-              <th style={{ padding: 16, textAlign: 'left', fontWeight: 600 }}>Nome</th>
-              <th style={{ padding: 16, textAlign: 'left', fontWeight: 600 }}>Descrição</th>
-              <th style={{ padding: 16, textAlign: 'center', fontWeight: 600 }}>Ações</th>
+            <tr>
+              <th>Nome</th>
+              <th>Status</th>
+              <th style={{ textAlign: 'center' }}>Usuários</th>
+              <th style={{ textAlign: 'center' }}>Ações</th>
             </tr>
           </thead>
           <tbody>
             {filteredDepartments.map((dept) => (
-              <tr key={dept.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                <td style={{ padding: 16 }}>{dept.name}</td>
-                <td style={{ padding: 16 }}>{dept.description || '-'}</td>
-                <td style={{ padding: 16, textAlign: 'center' }}>
+              <tr key={dept.id}>
+                <td>{dept.nome}</td>
+                <td>
+                  <button
+                    onClick={() => handleToggleStatus(dept)}
+                    className={`status-toggle ${dept.ativo ? 'active' : 'inactive'}`}
+                    title={dept.ativo ? 'Desativar departamento' : 'Ativar departamento'}
+                  >
+                    <span className="toggle-slider"></span>
+                  </button>
+                </td>
+                <td style={{ textAlign: 'center' }}>{dept.quantidade_usuarios || 0}</td>
+                <td style={{ textAlign: 'center' }}>
                   <button
                     onClick={() => openEditModal(dept)}
-                    style={{
-                      background: '#3b82f6',
-                      color: 'white',
-                      border: 'none',
-                      padding: '6px 12px',
-                      borderRadius: 4,
-                      cursor: 'pointer',
-                      marginRight: 8
-                    }}
+                    className="btn-action btn-edit"
+                    title="Editar departamento e usuários"
                   >
                     <FiEdit size={14} />
                   </button>
                   <button
                     onClick={() => openDeleteModal(dept)}
-                    style={{
-                      background: '#dc2626',
-                      color: 'white',
-                      border: 'none',
-                      padding: '6px 12px',
-                      borderRadius: 4,
-                      cursor: 'pointer'
-                    }}
+                    className="btn-action btn-delete"
                   >
                     <FiTrash2 size={14} />
                   </button>
@@ -251,8 +371,8 @@ export default function Departamentos() {
           </tbody>
         </table>
         {filteredDepartments.length === 0 && (
-          <div style={{ padding: 32, textAlign: 'center', color: '#64748b' }}>
-            Nenhum departamento encontrado
+          <div className="empty-state">
+            <h3>Nenhum departamento encontrado</h3>
           </div>
         )}
       </div>
@@ -260,33 +380,142 @@ export default function Departamentos() {
       {/* Create Modal */}
       {showCreateModal && (
         <div className="modal-overlay" onClick={() => setShowCreateModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <h3>Criar Departamento</h3>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Criar Novo Departamento</h3>
+              <button
+                className="modal-close"
+                onClick={() => setShowCreateModal(false)}
+              >
+                ×
+              </button>
+            </div>
             <form onSubmit={(e) => { e.preventDefault(); handleCreate() }}>
-              <div style={{ marginBottom: 16 }}>
-                <label>Nome *</label>
-                <input
-                  type="text"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  style={{ width: '100%', padding: 8, border: '1px solid #d1d5db', borderRadius: 4 }}
-                />
-                {formErrors.name && <span style={{ color: '#dc2626', fontSize: 12 }}>{formErrors.name}</span>}
+              <div className="modal-body">
+                {formErrors.general && (
+                  <div className="form-error">{formErrors.general}</div>
+                )}
+
+                <div className="form-group">
+                  <label htmlFor="nome">Nome do Departamento *</label>
+                  <input
+                    id="nome"
+                    type="text"
+                    value={formData.nome}
+                    onChange={(e) => setFormData({...formData, nome: e.target.value})}
+                    required
+                    disabled={submitting}
+                    placeholder="Digite o nome do departamento"
+                  />
+                  {formErrors.nome && <span className="field-error">{formErrors.nome}</span>}
+                </div>
+
+                <div className="form-group">
+                  <label>Usuários da Equipe</label>
+                  <p style={{ fontSize: '14px', color: '#666', margin: '4px 0 12px 0' }}>
+                    Selecione os usuários que farão parte desta equipe:
+                  </p>
+                  <div className="user-selection-list" style={{ 
+                    maxHeight: '250px', 
+                    overflowY: 'auto', 
+                    border: '2px solid var(--color-border)', 
+                    borderRadius: '12px',
+                    padding: '16px',
+                    background: 'var(--color-bg)',
+                    marginTop: '8px'
+                  }}>
+                    {allUsers.length > 0 ? (
+                      allUsers.map((user) => (
+                        <div key={user.id} className={`user-toggle-item ${createSelectedUserIds.has(user.id) ? 'selected' : ''}`} style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '14px 18px',
+                          margin: '4px 0',
+                          borderRadius: '10px',
+                          background: createSelectedUserIds.has(user.id) ? 'linear-gradient(135deg, rgba(37, 99, 235, 0.05), rgba(29, 78, 216, 0.05))' : 'var(--color-surface)',
+                          border: createSelectedUserIds.has(user.id) ? '2px solid var(--color-accent)' : '2px solid transparent',
+                          cursor: 'pointer',
+                          transition: 'all 0.3s ease',
+                          boxShadow: createSelectedUserIds.has(user.id) ? '0 0 0 1px rgba(37, 99, 235, 0.2)' : '0 1px 3px rgba(0, 0, 0, 0.1)'
+                        }} onClick={() => {
+                          const newSelected = new Set(createSelectedUserIds)
+                          if (newSelected.has(user.id)) {
+                            newSelected.delete(user.id)
+                          } else {
+                            newSelected.add(user.id)
+                          }
+                          setCreateSelectedUserIds(newSelected)
+                        }}>
+                          <div style={{ flex: 1 }}>
+                            <div style={{ fontWeight: 600, color: 'var(--color-text)', marginBottom: '2px' }}>{user.username}</div>
+                            <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
+                              {user.email || 'Sem email'} • {user.role === 'admin' ? 'Administrador' : 'Usuário'}
+                            </div>
+                          </div>
+                          <div className={`toggle-switch ${createSelectedUserIds.has(user.id) ? 'active' : ''}`} style={{
+                            position: 'relative',
+                            width: '44px',
+                            height: '24px',
+                            background: createSelectedUserIds.has(user.id) ? 'linear-gradient(135deg, #2563eb, #1d4ed8)' : 'var(--color-border)',
+                            borderRadius: '12px',
+                            cursor: 'pointer',
+                            transition: 'all 0.3s ease',
+                            boxShadow: createSelectedUserIds.has(user.id) ? '0 0 0 2px rgba(37, 99, 235, 0.2)' : 'none'
+                          }}>
+                            <div className="toggle-knob" style={{
+                              position: 'absolute',
+                              top: '2px',
+                              left: createSelectedUserIds.has(user.id) ? '22px' : '2px',
+                              width: '20px',
+                              height: '20px',
+                              background: 'white',
+                              borderRadius: '50%',
+                              transition: 'all 0.3s ease',
+                              boxShadow: '0 2px 4px rgba(0, 0, 0, 0.2)'
+                            }}></div>
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div style={{ textAlign: 'center', color: 'var(--color-text-muted)', padding: '40px 20px', fontSize: '14px' }}>
+                        <div style={{ fontSize: '24px', marginBottom: '8px' }}>👥</div>
+                        Carregando usuários...
+                      </div>
+                    )}
+                  </div>
+                  {createSelectedUserIds.size > 0 && (
+                    <div className="user-selection-counter" style={{
+                      marginTop: '12px',
+                      padding: '8px 12px',
+                      background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(5, 150, 105, 0.1))',
+                      border: '1px solid rgba(16, 185, 129, 0.2)',
+                      borderRadius: '8px',
+                      color: '#059669',
+                      fontSize: '13px',
+                      fontWeight: 500,
+                      textAlign: 'center'
+                    }}>
+                      ✓ {createSelectedUserIds.size} usuário{createSelectedUserIds.size !== 1 ? 's' : ''} selecionado{createSelectedUserIds.size !== 1 ? 's' : ''}
+                    </div>
+                  )}
+                </div>
               </div>
-              <div style={{ marginBottom: 16 }}>
-                <label>Descrição</label>
-                <textarea
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  style={{ width: '100%', padding: 8, border: '1px solid #d1d5db', borderRadius: 4, minHeight: 80 }}
-                />
-              </div>
-              <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-                <button type="button" onClick={() => setShowCreateModal(false)} style={{ padding: '8px 16px', border: '1px solid #d1d5db', borderRadius: 4, background: 'white' }}>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setShowCreateModal(false)}
+                  disabled={submitting}
+                >
                   Cancelar
                 </button>
-                <button type="submit" disabled={submitting} style={{ padding: '8px 16px', background: '#3b82f6', color: 'white', border: 'none', borderRadius: 4 }}>
-                  {submitting ? 'Criando...' : 'Criar'}
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={submitting}
+                >
+                  {submitting ? 'Criando...' : 'Criar Departamento'}
                 </button>
               </div>
             </form>
@@ -297,32 +526,68 @@ export default function Departamentos() {
       {/* Edit Modal */}
       {showEditModal && (
         <div className="modal-overlay" onClick={() => setShowEditModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <h3>Editar Departamento</h3>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '600px', maxHeight: '80vh', overflow: 'auto' }}>
+            <div className="modal-header">
+              <h3>Editar Departamento</h3>
+            </div>
             <form onSubmit={(e) => { e.preventDefault(); handleEdit() }}>
-              <div style={{ marginBottom: 16 }}>
-                <label>Nome *</label>
-                <input
-                  type="text"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  style={{ width: '100%', padding: 8, border: '1px solid #d1d5db', borderRadius: 4 }}
-                />
-                {formErrors.name && <span style={{ color: '#dc2626', fontSize: 12 }}>{formErrors.name}</span>}
+              <div className="modal-body">
+                <div className="form-group">
+                  <label>Nome *</label>
+                  <input
+                    type="text"
+                    value={formData.nome}
+                    onChange={(e) => setFormData({ ...formData, nome: e.target.value })}
+                  />
+                  {formErrors.nome && <span className="field-error">{formErrors.nome}</span>}
+                </div>
+                <div className="form-group">
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input
+                      type="checkbox"
+                      checked={formData.ativo}
+                      onChange={(e) => setFormData({ ...formData, ativo: e.target.checked })}
+                    />
+                    Ativo
+                  </label>
+                </div>
+                
+                {/* User Management Section */}
+                <div className="form-group">
+                  <label>Usuários do Departamento</label>
+                  <p style={{ fontSize: '14px', color: '#64748b', marginBottom: '12px' }}>
+                    Selecione os usuários que devem pertencer a este departamento:
+                  </p>
+                  <div className="user-list">
+                    {allUsers.map((usr) => (
+                      <label key={usr.id} className="user-checkbox">
+                        <div className="toggle-switch">
+                          <input
+                            type="checkbox"
+                            checked={selectedUserIds.has(usr.id)}
+                            onChange={(e) => {
+                              const newSelected = new Set(selectedUserIds)
+                              if (e.target.checked) {
+                                newSelected.add(usr.id)
+                              } else {
+                                newSelected.delete(usr.id)
+                              }
+                              setSelectedUserIds(newSelected)
+                            }}
+                          />
+                          <span className="toggle-slider"></span>
+                        </div>
+                        {usr.username} ({usr.email || 'Sem email'})
+                      </label>
+                    ))}
+                  </div>
+                </div>
               </div>
-              <div style={{ marginBottom: 16 }}>
-                <label>Descrição</label>
-                <textarea
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  style={{ width: '100%', padding: 8, border: '1px solid #d1d5db', borderRadius: 4, minHeight: 80 }}
-                />
-              </div>
-              <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-                <button type="button" onClick={() => { setShowEditModal(false); setEditingDepartment(null); resetForm() }} style={{ padding: '8px 16px', border: '1px solid #d1d5db', borderRadius: 4, background: 'white' }}>
+              <div className="modal-footer">
+                <button type="button" className="btn-secondary" onClick={() => { setShowEditModal(false); setEditingDepartment(null); setSelectedUserIds(new Set()); resetForm() }}>
                   Cancelar
                 </button>
-                <button type="submit" disabled={submitting} style={{ padding: '8px 16px', background: '#3b82f6', color: 'white', border: 'none', borderRadius: 4 }}>
+                <button type="submit" className="btn-primary" disabled={submitting}>
                   {submitting ? 'Salvando...' : 'Salvar'}
                 </button>
               </div>
@@ -334,15 +599,62 @@ export default function Departamentos() {
       {/* Delete Modal */}
       {showDeleteModal && (
         <div className="modal-overlay" onClick={() => setShowDeleteModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <h3>Excluir Departamento</h3>
-            <p>Tem certeza que deseja excluir o departamento "{selectedDepartment?.name}"?</p>
-            <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-              <button onClick={() => setShowDeleteModal(false)} style={{ padding: '8px 16px', border: '1px solid #d1d5db', borderRadius: 4, background: 'white' }}>
+          <div className="modal modal-small" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Excluir Departamento</h3>
+            </div>
+            <div className="modal-body">
+              <p>Tem certeza que deseja excluir o departamento "{selectedDepartment?.nome}"?</p>
+            </div>
+            <div className="modal-footer">
+              <button className="btn-secondary" onClick={() => setShowDeleteModal(false)}>
                 Cancelar
               </button>
-              <button onClick={handleDelete} disabled={submitting} style={{ padding: '8px 16px', background: '#dc2626', color: 'white', border: 'none', borderRadius: 4 }}>
+              <button className="btn-danger" onClick={handleDelete} disabled={submitting}>
                 {submitting ? 'Excluindo...' : 'Excluir'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Manage Users Modal */}
+      {showManageUsersModal && selectedDepartmentForUsers && (
+        <div className="modal-overlay" onClick={() => setShowManageUsersModal(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '600px', maxHeight: '80vh', overflow: 'auto' }}>
+            <div className="modal-header">
+              <h3>Gerenciar Usuários - {selectedDepartmentForUsers.nome}</h3>
+            </div>
+            <div className="modal-body">
+              <p>Selecione os usuários que devem pertencer a este departamento:</p>
+              <div className="user-list">
+                {allUsers.map((usr) => (
+                  <label key={usr.id} className="user-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={selectedUserIds.has(usr.id)}
+                      onChange={(e) => {
+                        const newSelected = new Set(selectedUserIds)
+                        if (e.target.checked) {
+                          newSelected.add(usr.id)
+                        } else {
+                          newSelected.delete(usr.id)
+                        }
+                        setSelectedUserIds(newSelected)
+                      }}
+                      style={{ marginRight: 8 }}
+                    />
+                    {usr.username} ({usr.email || 'Sem email'})
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button className="btn-secondary" onClick={() => setShowManageUsersModal(false)}>
+                Cancelar
+              </button>
+              <button className="btn-primary" onClick={handleManageUsers} disabled={submitting}>
+                {submitting ? 'Salvando...' : 'Salvar'}
               </button>
             </div>
           </div>
@@ -355,6 +667,7 @@ export default function Departamentos() {
         visible={toast.visible}
         onClose={() => setToast({ ...toast, visible: false })}
       />
+      </div>
     </div>
   )
 }
