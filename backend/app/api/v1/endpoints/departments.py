@@ -179,15 +179,13 @@ async def deletar_departamento(
     if not department:
         raise HTTPException(status_code=404, detail="Departamento não encontrado")
 
-    # Verificar se há usuários no departamento
-    if len(department.usuarios) > 0:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Não pode deletar departamento com {len(department.usuarios)} usuários. Remova todos os usuários primeiro."
-        )
+    # Remover todas as associações com usuários antes de deletar
+    department.usuarios.clear()
 
     db.delete(department)
     db.commit()
+
+    return {"message": f"Departamento {department.nome} deletado com sucesso"}
     return {"message": "Departamento deletado com sucesso"}
 
 # ------- Endpoints para gerenciar usuários em departamentos -------

@@ -337,7 +337,7 @@ export default function Departamentos() {
           <thead>
             <tr>
               <th>Nome</th>
-              <th>Status</th>
+              <th>Ativo</th>
               <th style={{ textAlign: 'center' }}>Usuários</th>
               <th style={{ textAlign: 'center' }}>Ações</th>
             </tr>

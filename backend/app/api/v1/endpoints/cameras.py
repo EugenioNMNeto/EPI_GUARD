@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from typing import List, Optional
 from pydantic import BaseModel, ConfigDict
 from datetime import datetime
@@ -55,6 +55,7 @@ class CameraCreate(BaseModel):
     name: str
     location: str
     stream_url: str
+    department_id: Optional[int] = None
     selected_labels: Optional[List[str]] = None
 
 
@@ -62,6 +63,7 @@ class CameraUpdate(BaseModel):
     name: Optional[str] = None
     location: Optional[str] = None
     stream_url: Optional[str] = None
+    department_id: Optional[int] = None
     is_active: Optional[bool] = None
     selected_labels: Optional[List[str]] = None
 
@@ -71,6 +73,8 @@ class CameraResponse(BaseModel):
     name: str
     location: str
     stream_url: str
+    department_id: Optional[int] = None
+    department: Optional[dict] = None
     is_active: bool
     created_at: datetime
     selected_labels: List[str]
@@ -216,7 +220,54 @@ async def get_cameras(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    return db.query(Camera).all()
+    cameras = db.query(Camera).options(joinedload(Camera.department)).all()
+    
+    # Prepare response with department info
+    result = []
+    for camera in cameras:
+        camera_dict = {
+            "id": camera.id,
+            "name": camera.name,
+            "location": camera.location,
+            "stream_url": camera.stream_url,
+            "department_id": camera.department_id,
+            "department": {
+                "id": camera.department.id,
+                "nome": camera.department.nome
+            } if camera.department else None,
+            "is_active": camera.is_active,
+            "created_at": camera.created_at,
+            "selected_labels": camera.selected_labels or []
+        }
+        result.append(camera_dict)
+    
+    return result
+
+
+@router.get("/{camera_id}", response_model=CameraResponse)
+async def get_camera(
+    camera_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    camera = db.query(Camera).options(joinedload(Camera.department)).filter(Camera.id == camera_id).first()
+    if not camera:
+        raise HTTPException(status_code=404, detail="Camera not found")
+    
+    return {
+        "id": camera.id,
+        "name": camera.name,
+        "location": camera.location,
+        "stream_url": camera.stream_url,
+        "department_id": camera.department_id,
+        "department": {
+            "id": camera.department.id,
+            "nome": camera.department.nome
+        } if camera.department else None,
+        "is_active": camera.is_active,
+        "created_at": camera.created_at,
+        "selected_labels": camera.selected_labels or []
+    }
 
 
 @router.post("/", response_model=CameraResponse)
@@ -246,6 +297,7 @@ async def add_camera(
         name=camera_data.name,
         location=camera_data.location,
         stream_url=camera_data.stream_url,
+        department_id=camera_data.department_id,
         selected_labels=camera_data.selected_labels or []
     )
 
@@ -284,6 +336,9 @@ async def update_camera(
 
     if camera_data.stream_url is not None:
         camera.stream_url = camera_data.stream_url
+
+    if camera_data.department_id is not None:
+        camera.department_id = camera_data.department_id
 
     if camera_data.is_active is not None:
         camera.is_active = camera_data.is_active

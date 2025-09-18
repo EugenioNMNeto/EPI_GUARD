@@ -25,7 +25,7 @@ createRoot(document.getElementById('root')).render(
             <Route path="login" element={<Login />} />
             <Route path="inicio" element={<RequireAuth><Inicio /></RequireAuth>} />
             <Route path="dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
-            <Route path="cameras" element={<RequireAuth><Cameras /></RequireAuth>} />
+            <Route path="cameras" element={<RequireAuth><RequireRole role="admin"><Cameras /></RequireRole></RequireAuth>} />
             <Route path="usuarios" element={<RequireAuth><RequireRole role="admin"><Usuarios /></RequireRole></RequireAuth>} />
             <Route path="departamentos" element={<RequireAuth><RequireRole role="admin"><Departamentos /></RequireRole></RequireAuth>} />
           </Route>

@@ -70,10 +70,12 @@ export default function Sidebar(){
             <RiDashboardLine className="icon" />
             <span className="label">Dashboard</span>
           </NavLink>
-          <NavLink to="/cameras" className={({isActive})=> isActive? 'active':''} data-label="Câmeras" title="Câmeras">
-            <FiCamera className="icon" />
-            <span className="label">Câmeras</span>
-          </NavLink>
+          {user.role !== 'user' && (
+            <NavLink to="/cameras" className={({isActive})=> isActive? 'active':''} data-label="Câmeras" title="Câmeras">
+              <FiCamera className="icon" />
+              <span className="label">Câmeras</span>
+            </NavLink>
+          )}
           {user.role !== 'user' && (
             <NavLink to="/usuarios" className={({isActive})=> isActive? 'active':''} data-label="Usuários" title="Usuários">
               <FiUser className="icon" />

@@ -34,9 +34,13 @@ class Camera(Base):
     name = Column(String, index=True)
     location = Column(String)
     stream_url = Column(String)
+    department_id = Column(Integer, ForeignKey("departments.id"), nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     selected_labels = Column(JSON, default=[])  # Lista de rótulos selecionados
+    
+    # Relationship with Department
+    department = relationship("Department", back_populates="cameras")
 
 class Alert(Base):
     __tablename__ = "alerts"
@@ -58,3 +62,6 @@ class Department(Base):
     
     # Many-to-many relationship with users
     usuarios = relationship("User", secondary=user_department, back_populates="departamentos")
+    
+    # One-to-many relationship with cameras
+    cameras = relationship("Camera", back_populates="department")
