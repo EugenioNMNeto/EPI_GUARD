@@ -35,13 +35,21 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
     )
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        username: str = payload.get("sub")
-        if username is None:
+        user_id: str = payload.get("sub")
+        if user_id is None:
             raise credentials_exception
     except JWTError:
         raise credentials_exception
     
-    user = db.query(User).filter(User.username == username).first()
-    if user is None:
+    # Buscar por ID (novo formato padrão)
+    try:
+        user_id_int = int(user_id)
+        user = db.query(User).filter(User.id == user_id_int).first()
+        if user:
+            return user
+    except ValueError:
+        # Se não conseguir converter para int, token inválido
         raise credentials_exception
-    return user
+    
+    # Se não encontrou usuário, token inválido
+    raise credentials_exception

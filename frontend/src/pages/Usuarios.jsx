@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { FiPlus, FiTrash2, FiEdit, FiSearch, FiUser, FiMail, FiShield } from 'react-icons/fi'
-import InputMask from 'react-input-mask'
+import PhoneInput from '../components/PhoneInput'
 import api from '../api/api'
 import { useAuth } from '../auth/AuthProvider'
 import '../styles/usuarios.css'
@@ -21,7 +21,7 @@ export default function Usuarios() {
   const [editingUser, setEditingUser] = useState(null)
   const [selectedUser, setSelectedUser] = useState(null)
   const [formData, setFormData] = useState({
-    username: '',
+    name: '',
     email: '',
     phone: '',
     password: '',
@@ -48,7 +48,7 @@ export default function Usuarios() {
         } else if (showEditModal) {
           setShowEditModal(false)
           setEditingUser(null)
-          setFormData({ username: '', email: '', phone: '', password: '', role: 'user' })
+          setFormData({ name: '', email: '', phone: '', password: '', role: 'user' })
         } else if (showDeleteModal) {
           setShowDeleteModal(false)
         } else if (showLastAdminWarning) {
@@ -113,7 +113,7 @@ export default function Usuarios() {
     try {
       await api.post('/users/', formData)
       setShowCreateModal(false)
-  setFormData({ username: '', email: '', phone: '', password: '', role: 'user' })
+      setFormData({ name: '', email: '', phone: '', password: '', role: 'user' })
       loadUsers()
     } catch (err) {
       if (err.response?.data?.detail) {
@@ -146,7 +146,7 @@ export default function Usuarios() {
       await api.put(`/users/${editingUser.id}`, formData)
       setShowEditModal(false)
       setEditingUser(null)
-  setFormData({ username: '', email: '', phone: '', password: '', role: 'user' })
+      setFormData({ name: '', email: '', phone: '', password: '', role: 'user' })
       loadUsers()
     } catch (err) {
       if (err.response?.data?.detail) {
@@ -166,6 +166,14 @@ export default function Usuarios() {
   const handleDeleteUser = async () => {
     if (!selectedUser) return
 
+    // Check if trying to delete yourself
+    if (currentUser && selectedUser.id === currentUser.user_id) {
+      setError('Você não pode deletar sua própria conta.')
+      setShowDeleteModal(false)
+      setSelectedUser(null)
+      return
+    }
+
     // Check if deletion would violate minimum admin rule
     if (wouldViolateMinimumAdmin('delete', selectedUser)) {
       setError('Não é possível excluir este usuário. Deve haver pelo menos um admin ativo no sistema.')
@@ -180,8 +188,12 @@ export default function Usuarios() {
       setSelectedUser(null)
       loadUsers()
     } catch (err) {
-      setError('Erro ao excluir usuário')
+      // Extract error message from backend response
+      const errorMessage = err.response?.data?.detail || 'Erro ao excluir usuário'
+      setError(errorMessage)
       console.error('Error deleting user:', err)
+      setShowDeleteModal(false)
+      setSelectedUser(null)
     }
   }
 
@@ -213,9 +225,10 @@ export default function Usuarios() {
   }
 
   const filteredUsers = users.filter(user =>
-    user.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (user.name && user.name.toLowerCase().includes(searchTerm.toLowerCase())) ||
     (user.email && user.email.toLowerCase().includes(searchTerm.toLowerCase())) ||
-    (user.phone && user.phone.toLowerCase().includes(searchTerm.toLowerCase()))
+    (user.phone && user.phone.toLowerCase().includes(searchTerm.toLowerCase())) ||
+    (user.phone_display && user.phone_display.toLowerCase().includes(searchTerm.toLowerCase()))
   )
 
   const getRoleBadge = (role) => {
@@ -260,7 +273,7 @@ export default function Usuarios() {
             <FiSearch size={16} />
             <input
               type="text"
-              placeholder="Buscar por nome de usuário ou email..."
+              placeholder="Buscar por nome, email ou telefone..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
@@ -298,7 +311,7 @@ export default function Usuarios() {
                     <td>
                       <div className="user-info">
                         <FiUser size={16} />
-                        <span>{user.username}</span>
+                        <span>{user.name || 'Nome não informado'}</span>
                       </div>
                     </td>
                     <td>
@@ -320,7 +333,7 @@ export default function Usuarios() {
                         <button
                           className={`toggle-btn ${user.is_active ? 'on' : 'off'}`}
                           onClick={() => {
-                            if (user.username === currentUser.username) {
+                            if (user.id === currentUser.user_id) {
                               setToast({ visible: true, message: 'Não é possível desativar o próprio usuário.', type: 'error' })
                               return
                             }
@@ -344,7 +357,7 @@ export default function Usuarios() {
                           onClick={() => {
                             setEditingUser(user)
                             setFormData({
-                              username: user.username,
+                              name: user.name || '',
                               email: user.email || '',
                               phone: user.phone || '',
                               password: '',
@@ -360,7 +373,7 @@ export default function Usuarios() {
                           className="btn-action btn-delete"
                           title="Excluir usuário"
                           onClick={() => {
-                            if (user.username === currentUser.username) {
+                            if (user.id === currentUser.user_id) {
                               setToast({ visible: true, message: 'Não é possível excluir o próprio usuário.', type: 'error' })
                               return
                             }
@@ -425,16 +438,16 @@ export default function Usuarios() {
                 )}
 
                 <div className="form-group">
-                  <label htmlFor="username">Nome de Usuário *</label>
+                  <label htmlFor="name">Nome *</label>
                   <input
-                    id="username"
+                    id="name"
                     type="text"
-                    value={formData.username}
-                    onChange={(e) => setFormData({...formData, username: e.target.value})}
+                    value={formData.name}
+                    onChange={(e) => setFormData({...formData, name: e.target.value})}
                     required
                     disabled={submitting}
                   />
-                  {formErrors.username && <span className="field-error">{formErrors.username}</span>}
+                  {formErrors.name && <span className="field-error">{formErrors.name}</span>}
                 </div>
 
                 <div className="form-group">
@@ -451,14 +464,12 @@ export default function Usuarios() {
 
                 <div className="form-group">
                   <label htmlFor="phone">Telefone</label>
-                  <InputMask
-                    mask="(99) 99999-9999"
+                  <PhoneInput
+                    id="phone"
                     value={formData.phone}
                     onChange={(e) => setFormData({...formData, phone: e.target.value})}
                     disabled={submitting}
-                  >
-                    {(inputProps) => <input {...inputProps} id="phone" type="tel" />}
-                  </InputMask>
+                  />
                   {formErrors.phone && <span className="field-error">{formErrors.phone}</span>}
                 </div>
 
@@ -551,7 +562,7 @@ export default function Usuarios() {
             onClick={() => {
                   setShowEditModal(false)
                   setEditingUser(null)
-                  setFormData({ username: '', email: '', password: '', role: 'user' })
+                  setFormData({ name: '', email: '', phone: '', password: '', role: 'user' })
                 }}
         >
           <div 
@@ -565,7 +576,7 @@ export default function Usuarios() {
                 onClick={() => {
                   setShowEditModal(false)
                   setEditingUser(null)
-                  setFormData({ username: '', email: '', password: '', role: 'user' })
+                  setFormData({ name: '', email: '', phone: '', password: '', role: 'user' })
                 }}
               >
                 ×
@@ -578,16 +589,16 @@ export default function Usuarios() {
                 )}
 
                 <div className="form-group">
-                  <label htmlFor="edit-username">Nome de Usuário *</label>
+                  <label htmlFor="edit-name">Nome *</label>
                   <input
-                    id="edit-username"
+                    id="edit-name"
                     type="text"
-                    value={formData.username}
-                    onChange={(e) => setFormData({...formData, username: e.target.value})}
+                    value={formData.name}
+                    onChange={(e) => setFormData({...formData, name: e.target.value})}
                     required
                     disabled={submitting}
                   />
-                  {formErrors.username && <span className="field-error">{formErrors.username}</span>}
+                  {formErrors.name && <span className="field-error">{formErrors.name}</span>}
                 </div>
 
                 <div className="form-group">
@@ -617,14 +628,12 @@ export default function Usuarios() {
 
                 <div className="form-group">
                   <label htmlFor="edit-phone">Telefone</label>
-                  <InputMask
-                    mask="(99) 99999-9999"
+                  <PhoneInput
+                    id="edit-phone"
                     value={formData.phone}
                     onChange={(e) => setFormData({...formData, phone: e.target.value})}
                     disabled={submitting}
-                  >
-                    {(inputProps) => <input {...inputProps} id="edit-phone" type="tel" />}
-                  </InputMask>
+                  />
                   {formErrors.phone && <span className="field-error">{formErrors.phone}</span>}
                 </div>
 
@@ -669,7 +678,7 @@ export default function Usuarios() {
                   onClick={() => {
                     setShowEditModal(false)
                     setEditingUser(null)
-                    setFormData({ username: '', email: '', password: '', role: 'user' })
+                    setFormData({ name: '', email: '', phone: '', password: '', role: 'user' })
                   }}
                   disabled={submitting}
                 >
@@ -709,7 +718,7 @@ export default function Usuarios() {
             </div>
             <div className="modal-body">
               <p>
-                Tem certeza que deseja excluir o usuário <strong>{selectedUser.username}</strong>?
+                Tem certeza que deseja excluir o usuário <strong>{selectedUser.name || 'Usuário sem nome'}</strong>?
               </p>
               <p className="warning-text">
                 Esta ação não pode ser desfeita.
@@ -775,7 +784,7 @@ export default function Usuarios() {
                   Não é possível excluir este administrador
                 </h4>
                 <p className="warning-text">
-                  <strong>{lastAdminUser.username}</strong> é o último administrador ativo do sistema.
+                  <strong>{lastAdminUser.name || 'Este usuário'}</strong> é o último administrador ativo do sistema.
                 </p>
                 <p className="warning-text">
                   Para manter a segurança do sistema, é necessário ter pelo menos um administrador ativo.

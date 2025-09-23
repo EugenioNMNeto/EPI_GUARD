@@ -85,7 +85,7 @@ async def ler_departamento(
     for user in department.usuarios:
         users_data.append({
             "id": user.id,
-            "nome_usuario": user.username,
+            "nome_usuario": user.name,
             "email": user.email,
             "papel": user.role,
             "ativo": user.is_active
@@ -215,7 +215,7 @@ async def adicionar_usuario_departamento(
     department.usuarios.append(user)
     db.commit()
 
-    return {"message": f"Usuário {user.username} adicionado ao departamento {department.nome}"}
+    return {"message": f"Usuário {user.name} adicionado ao departamento {department.nome}"}
 
 @router.delete("/{department_id}/users/{user_id}")
 async def remover_usuario_departamento(
@@ -242,7 +242,7 @@ async def remover_usuario_departamento(
     department.usuarios.remove(user)
     db.commit()
 
-    return {"message": f"Usuário {user.username} removido do departamento {department.nome}"}
+    return {"message": f"Usuário {user.name} removido do departamento {department.nome}"}
 
 @router.get("/users/{user_id}/departments", response_model=List[DepartmentResponse])
 async def listar_departamentos_usuario(

@@ -16,13 +16,23 @@ class User(Base):
     __tablename__ = "users"
     
     id = Column(Integer, primary_key=True, index=True)
-    username = Column(String, unique=True, index=True)
-    email = Column(String, unique=True, index=True, nullable=True)
-    phone = Column(String, nullable=True)  # NOVO CAMPO ADICIONADO
-    hashed_password = Column(String)
+    name = Column(String(100), nullable=False)  # Nome do usuário (obrigatório)
+    # Username removido - login apenas por email ou telefone
+    email = Column(String(255), unique=True, index=True, nullable=True)  # Email pode ser usado para login
+    phone = Column(String(20), unique=True, index=True, nullable=True)  # Telefone único e pode ser usado para login
+    hashed_password = Column(String(255))
     is_active = Column(Boolean, default=True)
-    role = Column(String, default="user")
+    role = Column(String(50), default="user")
     created_at = Column(DateTime, default=datetime.utcnow)
+    
+    def __init__(self, **kwargs):
+        # Validar que pelo menos email ou telefone foi fornecido
+        if not kwargs.get('email') and not kwargs.get('phone'):
+            raise ValueError("Pelo menos email ou telefone deve ser fornecido")
+        # Validar que o nome foi fornecido
+        if not kwargs.get('name'):
+            raise ValueError("Nome é obrigatório")
+        super().__init__(**kwargs)
     
     # Many-to-many relationship with departments
     departamentos = relationship("Department", secondary=user_department, back_populates="usuarios")
@@ -31,9 +41,9 @@ class Camera(Base):
     __tablename__ = "cameras"
     
     id = Column(Integer, primary_key=True, index=True)
-    name = Column(String, index=True)
-    location = Column(String)
-    stream_url = Column(String)
+    name = Column(String(100), index=True)
+    location = Column(String(200))
+    stream_url = Column(String(500))
     department_id = Column(Integer, ForeignKey("departments.id"), nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -47,8 +57,8 @@ class Alert(Base):
     
     id = Column(Integer, primary_key=True, index=True)
     camera_id = Column(Integer)
-    alert_type = Column(String)
-    description = Column(String)
+    alert_type = Column(String(100))
+    description = Column(String(500))
     timestamp = Column(DateTime, default=datetime.utcnow)
     is_resolved = Column(Boolean, default=False)
 
@@ -56,7 +66,7 @@ class Department(Base):
     __tablename__ = "departments"
     
     id = Column(Integer, primary_key=True, index=True)
-    nome = Column(String, index=True)
+    nome = Column(String(100), index=True)
     ativo = Column(Boolean, default=True)
     criado_em = Column(DateTime, default=datetime.utcnow)
     

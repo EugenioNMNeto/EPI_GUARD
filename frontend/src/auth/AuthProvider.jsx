@@ -27,7 +27,11 @@ export function AuthProvider({children}){
         if(last && (now - last) > INACTIVITY_MS){
           clearAuth()
         }else{
-          setUser({ username: a.username, role: a.role })
+          setUser({ 
+            user_id: a.user_id, 
+            username: a.username, 
+            role: a.role 
+          })
           activityRef.current = last || now
           localStorage.setItem(LAST_ACTIVITY_KEY, String(activityRef.current))
         }

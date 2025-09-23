@@ -2,6 +2,7 @@ import React, {useState, useEffect} from 'react'
 import { useNavigate } from 'react-router-dom'
 import api, { saveAuth } from '../api/api'
 import { useAuth } from '../auth/AuthProvider'
+import { formatPhone, isPhone, normalizePhone } from '../utils/phoneFormatter'
 import '../styles/login.css'
 
 const BrandLogo = () => (
@@ -36,7 +37,7 @@ export default function Login(){
     }
   },[])
 
-  const [email, setEmail] = useState('')
+  const [loginIdentifier, setLoginIdentifier] = useState('')  // Mudança: email/telefone em um só campo
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [show, setShow] = useState(false)
@@ -44,29 +45,59 @@ export default function Login(){
   const navigate = useNavigate()
   const { setUser } = useAuth()
 
+  // Função para lidar com mudanças no campo de login
+  const handleLoginIdentifierChange = (e) => {
+    const value = e.target.value;
+    
+    // Se contém apenas números ou formatação de telefone, aplica formatação
+    const numbersOnly = value.replace(/\D/g, '');
+    if (numbersOnly.length > 0 && !value.includes('@')) {
+      // Aplica formatação de telefone
+      const formatted = formatPhone(value);
+      setLoginIdentifier(formatted);
+    } else {
+      // Para email ou username, sem formatação
+      setLoginIdentifier(value);
+    }
+  };
+
   const submit = async e => {
     e.preventDefault()
-  setError('')
-  setLoading(true)
+    setError('')
+    setLoading(true)
     try{
-      const params = new URLSearchParams()
-      params.append('username', email)
-      params.append('password', password)
-
-      const res = await api.post('/auth/login', params, {
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+      // Se for telefone, enviar apenas os números
+      let loginValue = loginIdentifier;
+      if (isPhone(loginIdentifier)) {
+        loginValue = normalizePhone(loginIdentifier);
+      }
+      
+      // Mudança: enviar como JSON com novo schema
+      const res = await api.post('/auth/login', {
+        login_identifier: loginValue,
+        password: password
       })
 
-  saveAuth(res.data)
-  setUser({ username: res.data.username, role: res.data.role })
-  navigate('/inicio')
+      saveAuth(res.data)
+      setUser({ username: res.data.username, role: res.data.role })
+      navigate('/inicio')
     }catch(err){
-      setError(err?.response?.data?.detail || 'Falha ao logar')
+      // Melhor tratamento de erros
+      let errorMessage = 'Falha ao logar';
+      if (err?.response?.data?.detail) {
+        if (typeof err.response.data.detail === 'string') {
+          errorMessage = err.response.data.detail;
+        } else if (Array.isArray(err.response.data.detail)) {
+          // Se for um array de erros de validação
+          errorMessage = err.response.data.detail.map(e => e.msg).join(', ');
+        }
+      }
+      setError(errorMessage)
     }
     finally{ setLoading(false) }
   }
 
-  const disabled = !email || !password || loading
+  const disabled = !loginIdentifier || !password || loading
 
   return (
     <div className="login-grid">
@@ -83,11 +114,19 @@ export default function Login(){
           </div>
           <form onSubmit={submit} noValidate aria-busy={loading} aria-describedby={error? 'login-error': undefined}>
             <div className="field">
-              <label htmlFor="email">E-mail ou nome de usuário</label>
+              <label htmlFor="loginIdentifier">E-mail ou Telefone</label>
               <div className="input-wrap">
-                <input id="email" className={`input ${error && !email ? 'error' : ''}`} placeholder="E-mail ou nome de usuário" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="username" disabled={loading} />
+                <input 
+                  id="loginIdentifier" 
+                  className={`input ${error && !loginIdentifier ? 'error' : ''}`} 
+                  placeholder="Digite seu e-mail ou telefone" 
+                  value={loginIdentifier} 
+                  onChange={handleLoginIdentifierChange}
+                  autoComplete="username" 
+                  disabled={loading} 
+                />
               </div>
-              {error && !email && <span className="error-text">Requerido</span>}
+              {error && !loginIdentifier && <span className="error-text">Requerido</span>}
             </div>
 
             <div className="field">
