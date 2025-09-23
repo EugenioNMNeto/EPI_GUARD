@@ -28,7 +28,8 @@ export function AuthProvider({children}){
           clearAuth()
         }else{
           setUser({ 
-            user_id: a.user_id, 
+            user_id: a.user_id,
+            name: a.name,
             username: a.username, 
             role: a.role 
           })
@@ -58,7 +59,7 @@ export function AuthProvider({children}){
     function onStorage(e){
       if(e.key === 'epi_guard_auth'){
         if(e.newValue){
-          try{ const a = JSON.parse(e.newValue); setUser(a? { username:a.username, role:a.role }: null) }catch(err){ setUser(null) }
+          try{ const a = JSON.parse(e.newValue); setUser(a? { name:a.name, username:a.username, role:a.role }: null) }catch(err){ setUser(null) }
         }else{
           setUser(null)
         }

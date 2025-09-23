@@ -79,7 +79,11 @@ export default function Login(){
       })
 
       saveAuth(res.data)
-      setUser({ username: res.data.username, role: res.data.role })
+      setUser({ 
+        name: res.data.name,
+        username: res.data.username, 
+        role: res.data.role 
+      })
       navigate('/inicio')
     }catch(err){
       // Melhor tratamento de erros

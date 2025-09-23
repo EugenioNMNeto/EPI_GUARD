@@ -138,7 +138,8 @@ async def login_for_access_token(
             "access_token": access_token, 
             "token_type": "bearer",
             "user_id": user.id,
-            "username": display_name,
+            "name": user.name,  # Nome real do usuário do banco
+            "username": display_name,  # Identificador usado no login
             "role": user.role
         }
     except HTTPException:
