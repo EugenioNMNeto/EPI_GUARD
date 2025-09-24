@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { FiPlus, FiTrash2, FiEdit, FiSearch, FiUser, FiMail, FiShield } from 'react-icons/fi'
+import ToggleSwitch from '../components/ToggleSwitch'
 import PhoneInput from '../components/PhoneInput'
 import api from '../api/api'
 import { useAuth } from '../auth/AuthProvider'
@@ -329,22 +330,19 @@ export default function Usuarios() {
                       </span>
                     </td>
                     <td>
-                      <div className="status-toggle">
-                        <button
-                          className={`toggle-btn ${user.is_active ? 'on' : 'off'}`}
-                          onClick={() => {
-                            if (user.id === currentUser.user_id) {
-                              setToast({ visible: true, message: 'Não é possível desativar o próprio usuário.', type: 'error' })
-                              return
-                            }
-                            handleToggleActive(user)
-                          }}
-                          disabled={updatingUserId === user.id}
-                          title={user.is_active ? 'Desativar usuário' : 'Ativar usuário'}
-                        >
-                          <span className="toggle-knob" />
-                        </button>
-                      </div>
+                      <ToggleSwitch
+                        size="sm"
+                        checked={user.is_active}
+                        loading={updatingUserId === user.id}
+                        ariaLabel={user.is_active ? 'Desativar usuário' : 'Ativar usuário'}
+                        onChange={() => {
+                          if (user.id === currentUser.user_id) {
+                            setToast({ visible: true, message: 'Não é possível desativar o próprio usuário.', type: 'error' })
+                            return
+                          }
+                          handleToggleActive(user)
+                        }}
+                      />
                     </td>
                     <td>
                       {new Date(user.created_at).toLocaleDateString('pt-BR')}

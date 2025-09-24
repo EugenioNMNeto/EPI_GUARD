@@ -21,4 +21,6 @@
   --z-sidebar:1200;
   --z-modal:4000;
   --transition-std:220ms cubic-bezier(.2,.9,.2,1);
+  --transition-fast:140ms cubic-bezier(.4,0,.2,1);
+  --transition-slow:400ms cubic-bezier(.4,0,.2,1);
 }

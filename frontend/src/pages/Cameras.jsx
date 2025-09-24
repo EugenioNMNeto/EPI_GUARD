@@ -1,6 +1,11 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import api from '../api/api'
 import '../styles/cameras.css'
+import '../styles/common.css'
+import { FiPlus, FiEdit, FiTrash2, FiX, FiCheckCircle, FiAlertCircle } from 'react-icons/fi'
+import Toast from '../components/Toast'
+import CameraCard from '../components/CameraCard'
+import { usePagination } from '../hooks/usePagination'
 
 export default function Cameras() {
   const [cameras, setCameras] = useState([])
@@ -9,6 +14,11 @@ export default function Cameras() {
   const [showModal, setShowModal] = useState(false)
   const [editingCamera, setEditingCamera] = useState(null)
   const [toast, setToast] = useState({ visible: false, message: '', type: 'success' })
+  // Filtros / paginação
+  const [searchName, setSearchName] = useState('')
+  const [searchLocation, setSearchLocation] = useState('')
+  // paginação via hook
+  const [updatingCameraId, setUpdatingCameraId] = useState(null)
 
   // Form state
   const [formData, setFormData] = useState({
@@ -135,8 +145,64 @@ export default function Cameras() {
     }))
   }
 
+  const toggleCameraActive = async (camera) => {
+    const newValue = !camera.is_active
+    setUpdatingCameraId(camera.id)
+    // Otimista
+    setCameras(prev => prev.map(c => c.id === camera.id ? { ...c, is_active: newValue } : c))
+    try {
+      // Tentativa PATCH parcial; se backend exigir PUT completo, fallback
+      try {
+        await api.put(`/cameras/${camera.id}`, { is_active: newValue })
+      } catch (e) {
+        // Fallback com payload completo
+        await api.put(`/cameras/${camera.id}`, {
+          name: camera.name,
+            location: camera.location,
+            stream_url: camera.stream_url,
+            department_id: camera.department_id,
+            selected_labels: camera.selected_labels,
+            is_active: newValue
+        })
+      }
+      setToast({ visible: true, message: `Câmera ${newValue ? 'ativada' : 'desativada'} com sucesso!`, type: 'success' })
+    } catch (err) {
+      console.error('Erro ao atualizar status da câmera', err)
+      // Reverte
+      setCameras(prev => prev.map(c => c.id === camera.id ? { ...c, is_active: !newValue } : c))
+      setToast({ visible: true, message: 'Erro ao atualizar status', type: 'error' })
+    } finally {
+      setUpdatingCameraId(null)
+    }
+  }
+
+  // Filtros e paginação (memoizados)
+  const filteredCameras = useMemo(() => cameras.filter(c =>
+    c.name.toLowerCase().includes(searchName.toLowerCase()) &&
+    c.location.toLowerCase().includes(searchLocation.toLowerCase())
+  ), [cameras, searchName, searchLocation])
+
+  const { page, setPage, pageSize, setPageSize, totalPages, paginated } = usePagination(filteredCameras, 10)
+
   if (loading) {
-    return <div style={{ padding: 20 }}>Carregando câmeras...</div>
+    return (
+      <div className="cameras-container">
+        <div className="cameras-header">
+          <h2>Gerenciamento de Câmeras</h2>
+          <div className="skeleton-btn" style={{width:160}}></div>
+        </div>
+        <div className="cameras-grid">
+          {Array.from({length:6}).map((_,i)=>(
+            <div className="camera-card skeleton-card" key={i}>
+              <div className="skeleton skeleton-title" />
+              <div className="skeleton skeleton-line" />
+              <div className="skeleton skeleton-line" />
+              <div className="skeleton skeleton-line short" />
+            </div>
+          ))}
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -144,53 +210,90 @@ export default function Cameras() {
       <div className="cameras-header">
         <h2>Gerenciamento de Câmeras</h2>
         <button className="btn-primary" onClick={openCreateModal}>
-          + Nova Câmera
+          <FiPlus size={16} />
+          Nova Câmera
         </button>
       </div>
 
-      <div className="cameras-grid">
-        {cameras.map(camera => (
-          <div key={camera.id} className="camera-card">
-            <div className="camera-header">
-              <h3>{camera.name}</h3>
-              <div className="camera-actions">
-                <button
-                  className="btn-secondary"
-                  onClick={() => openEditModal(camera)}
-                  title="Editar"
-                >
-                  ✏️
-                </button>
-                <button
-                  className="btn-danger"
-                  onClick={() => handleDelete(camera)}
-                  title="Excluir"
-                >
-                  🗑️
-                </button>
-              </div>
-            </div>
+      <div className="filters-bar">
+        <input
+          type="text"
+          placeholder="Buscar por nome..."
+          value={searchName}
+          onChange={(e)=>setSearchName(e.target.value)}
+        />
+        <input
+          type="text"
+          placeholder="Buscar por localização..."
+          value={searchLocation}
+          onChange={(e)=>setSearchLocation(e.target.value)}
+        />
+        {(searchName || searchLocation) && (
+          <button className="btn-secondary" onClick={()=>{setSearchName(''); setSearchLocation('')}}>Limpar</button>
+        )}
+        <div className="page-size-select">
+          <label>Tamanho:
+            <select value={pageSize} onChange={(e)=>setPageSize(parseInt(e.target.value))}>
+              <option value={5}>5</option>
+              <option value={10}>10</option>
+              <option value={20}>20</option>
+              <option value={50}>50</option>
+            </select>
+          </label>
+        </div>
+      </div>
 
-            <div className="camera-info">
-              <p><strong>Localização:</strong> {camera.location}</p>
-              <p><strong>Status:</strong>
-                <span className={`status ${camera.is_active ? 'active' : 'inactive'}`}>
-                  {camera.is_active ? 'Ativa' : 'Inativa'}
-                </span>
-              </p>
-              <p><strong>Departamento:</strong> {camera.department?.nome || 'Não atribuído'}</p>
-              <p><strong>Labels:</strong> {camera.selected_labels?.join(', ') || 'Nenhuma'}</p>
-            </div>
-          </div>
+      <div className="cameras-grid">
+        {paginated.map(camera => (
+          <CameraCard
+            key={camera.id}
+            camera={camera}
+            onEdit={openEditModal}
+            onDelete={handleDelete}
+            onToggle={toggleCameraActive}
+          />
         ))}
       </div>
+
+      {totalPages > 1 && (
+        <div className="pagination">
+          <div className="page-info">
+            Página {page} de {totalPages}
+          </div>
+          <div className="page-controls">
+            <button
+              className="btn-secondary"
+              disabled={page === 1}
+              onClick={()=>setPage(page-1)}
+            >Anterior</button>
+            {Array.from({length: totalPages}).slice(0,10).map((_,i)=>{
+              const pnum = i+1
+              return (
+                <button
+                  key={pnum}
+                  className={`page-number ${pnum === page ? 'active' : ''}`}
+                  onClick={()=>setPage(pnum)}
+                >{pnum}</button>
+              )
+            })}
+            {totalPages > 10 && <span className="page-ellipsis">...</span>}
+            <button
+              className="btn-secondary"
+              disabled={page === totalPages}
+              onClick={()=>setPage(page+1)}
+            >Próxima</button>
+          </div>
+        </div>
+      )}
 
       {showModal && (
         <div className="modal-overlay" onClick={closeModal}>
           <div className="modal-content" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <h3>{editingCamera ? 'Editar Câmera' : 'Nova Câmera'}</h3>
-              <button className="modal-close" onClick={closeModal}>×</button>
+              <button className="modal-close" onClick={closeModal} aria-label="Fechar">
+                <FiX />
+              </button>
             </div>
 
             <form onSubmit={handleSubmit}>
@@ -269,12 +372,13 @@ export default function Cameras() {
         </div>
       )}
 
-      {toast.visible && (
-        <div className={`toast toast-${toast.type}`}>
-          {toast.message}
-          <button onClick={() => setToast({...toast, visible: false})}>×</button>
-        </div>
-      )}
+      <Toast
+        visible={toast.visible}
+        message={toast.message}
+        type={toast.type}
+        onClose={() => setToast(prev => ({ ...prev, visible: false }))}
+        duration={3500}
+      />
     </div>
   )
 }

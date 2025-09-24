@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import ToggleSwitch from '../components/ToggleSwitch'
 import { FiTrash2, FiEdit, FiSearch, FiUsers } from 'react-icons/fi'
 import api from '../api/api'
 import { useAuth } from '../auth/AuthProvider'
@@ -63,6 +64,10 @@ export default function Departamentos() {
       const response = await api.get('/departments')
       setDepartments(response.data)
     } catch (err) {
+      if (err.response?.status === 401) {
+        setToast({ visible: true, message: 'Sessão expirada. Faça login novamente.', type: 'error' })
+        return
+      }
       setError('Erro ao carregar departamentos')
       console.error('Error loading departments:', err)
     } finally {
@@ -123,6 +128,10 @@ export default function Departamentos() {
       setCreateSelectedUserIds(new Set())
       loadDepartments()
     } catch (err) {
+      if (err.response?.status === 401) {
+        setToast({ visible: true, message: 'Sessão expirada. Faça login novamente.', type: 'error' })
+        return
+      }
       setToast({ visible: true, message: 'Erro ao criar departamento', type: 'error' })
       console.error('Error creating department:', err)
     } finally {
@@ -165,6 +174,10 @@ export default function Departamentos() {
       resetForm()
       loadDepartments()
     } catch (err) {
+      if (err.response?.status === 401) {
+        setToast({ visible: true, message: 'Sessão expirada. Faça login novamente.', type: 'error' })
+        return
+      }
       setToast({ visible: true, message: 'Erro ao atualizar departamento', type: 'error' })
       console.error('Error updating department:', err)
     } finally {
@@ -181,6 +194,10 @@ export default function Departamentos() {
       setSelectedDepartment(null)
       loadDepartments()
     } catch (err) {
+      if (err.response?.status === 401) {
+        setToast({ visible: true, message: 'Sessão expirada. Faça login novamente.', type: 'error' })
+        return
+      }
       setToast({ visible: true, message: 'Erro ao excluir departamento', type: 'error' })
       console.error('Error deleting department:', err)
     } finally {
@@ -188,19 +205,38 @@ export default function Departamentos() {
     }
   }
 
+  const [updatingDeptId, setUpdatingDeptId] = useState(null)
   const handleToggleStatus = async (department) => {
+    const newStatus = !department.ativo
+    setUpdatingDeptId(department.id)
+    // Otimista
+    setDepartments(prev => prev.map(d => d.id === department.id ? { ...d, ativo: newStatus, _transition: true } : d))
     try {
-      const newStatus = !department.ativo
       await api.put(`/departments/${department.id}`, { ativo: newStatus })
-      setToast({ 
-        visible: true, 
-        message: `Departamento ${newStatus ? 'ativado' : 'desativado'} com sucesso!`, 
-        type: 'success' 
+      setToast({
+        visible: true,
+        message: `Departamento ${newStatus ? 'ativado' : 'desativado'} com sucesso!`,
+        type: 'success'
       })
-      loadDepartments()
+      // Limpa flag de transição suavemente após animação
+      setTimeout(() => {
+        setDepartments(prev => prev.map(d => d.id === department.id ? { ...d, _transition: false } : d))
+      }, 400)
     } catch (err) {
+      // Reverte
+      setDepartments(prev => prev.map(d => d.id === department.id ? { ...d, ativo: !newStatus, _transition: false } : d))
+      
+      // Tratamento específico para erro 401 (Unauthorized)
+      if (err.response?.status === 401) {
+        setToast({ visible: true, message: 'Sessão expirada. Faça login novamente.', type: 'error' })
+        // O interceptor já limpou o token, RequireAuth vai redirecionar
+        return
+      }
+      
       setToast({ visible: true, message: 'Erro ao alterar status do departamento', type: 'error' })
       console.error('Error toggling department status:', err)
+    } finally {
+      setUpdatingDeptId(null)
     }
   }
 
@@ -299,10 +335,10 @@ export default function Departamentos() {
 
   return (
     <div className="departamentos-container">
-      <div className="departamentos-content">
       <div className="departamentos-header">
         <div>
-          <h2>Departamentos</h2>
+          <h2>Gerenciamento de Departamentos</h2>
+          <p>Organize e gerencie os departamentos e suas equipes</p>
         </div>
         <button className="btn-create" onClick={() => { 
           setShowCreateModal(true)
@@ -314,23 +350,24 @@ export default function Departamentos() {
         </button>
       </div>
 
-      <div className="search-bar">
-        <div className="search-input">
-          <FiSearch style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
-          <input
-            type="text"
-            placeholder="Buscar departamentos..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
+      <div className="departamentos-content">
+        <div className="search-bar">
+          <div className="search-input">
+            <FiSearch style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
+            <input
+              type="text"
+              placeholder="Buscar departamentos..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
         </div>
-      </div>
 
-      {error && (
-        <div className="error-message">
-          {error}
-        </div>
-      )}
+        {error && (
+          <div className="error-message">
+            {error}
+          </div>
+        )}
 
       <div className="departments-table-container">
         <table className="departments-table">
@@ -347,13 +384,12 @@ export default function Departamentos() {
               <tr key={dept.id}>
                 <td>{dept.nome}</td>
                 <td>
-                  <button
-                    onClick={() => handleToggleStatus(dept)}
-                    className={`status-toggle ${dept.ativo ? 'active' : 'inactive'}`}
-                    title={dept.ativo ? 'Desativar departamento' : 'Ativar departamento'}
-                  >
-                    <span className="toggle-slider"></span>
-                  </button>
+                  <ToggleSwitch
+                    checked={dept.ativo}
+                    loading={updatingDeptId === dept.id}
+                    ariaLabel={dept.ativo ? 'Desativar departamento' : 'Ativar departamento'}
+                    onChange={() => handleToggleStatus(dept)}
+                  />
                 </td>
                 <td style={{ textAlign: 'center' }}>{dept.quantidade_usuarios || 0}</td>
                 <td style={{ textAlign: 'center' }}>
@@ -460,28 +496,16 @@ export default function Departamentos() {
                               {user.email || 'Sem email'} • {user.role === 'admin' ? 'Administrador' : 'Usuário'}
                             </div>
                           </div>
-                          <div className={`toggle-switch ${createSelectedUserIds.has(user.id) ? 'active' : ''}`} style={{
-                            position: 'relative',
-                            width: '44px',
-                            height: '24px',
-                            background: createSelectedUserIds.has(user.id) ? 'linear-gradient(135deg, #2563eb, #1d4ed8)' : 'var(--color-border)',
-                            borderRadius: '12px',
-                            cursor: 'pointer',
-                            transition: 'all 0.3s ease',
-                            boxShadow: createSelectedUserIds.has(user.id) ? '0 0 0 2px rgba(37, 99, 235, 0.2)' : 'none'
-                          }}>
-                            <div className="toggle-knob" style={{
-                              position: 'absolute',
-                              top: '2px',
-                              left: createSelectedUserIds.has(user.id) ? '22px' : '2px',
-                              width: '20px',
-                              height: '20px',
-                              background: 'white',
-                              borderRadius: '50%',
-                              transition: 'all 0.3s ease',
-                              boxShadow: '0 2px 4px rgba(0, 0, 0, 0.2)'
-                            }}></div>
-                          </div>
+                          <ToggleSwitch
+                            size="sm"
+                            checked={createSelectedUserIds.has(user.id)}
+                            ariaLabel={createSelectedUserIds.has(user.id) ? 'Remover usuário da seleção' : 'Adicionar usuário à seleção'}
+                            onChange={() => {
+                              const newSelected = new Set(createSelectedUserIds)
+                              if (newSelected.has(user.id)) newSelected.delete(user.id); else newSelected.add(user.id)
+                              setCreateSelectedUserIds(newSelected)
+                            }}
+                          />
                         </div>
                       ))
                     ) : (
@@ -606,28 +630,16 @@ export default function Departamentos() {
                               {user.email || 'Sem email'} • {user.role === 'admin' ? 'Administrador' : 'Usuário'}
                             </div>
                           </div>
-                          <div className={`toggle-switch ${selectedUserIds.has(user.id) ? 'active' : ''}`} style={{
-                            position: 'relative',
-                            width: '44px',
-                            height: '24px',
-                            background: selectedUserIds.has(user.id) ? 'linear-gradient(135deg, #2563eb, #1d4ed8)' : 'var(--color-border)',
-                            borderRadius: '12px',
-                            cursor: 'pointer',
-                            transition: 'all 0.3s ease',
-                            boxShadow: selectedUserIds.has(user.id) ? '0 0 0 2px rgba(37, 99, 235, 0.2)' : 'none'
-                          }}>
-                            <div className="toggle-knob" style={{
-                              position: 'absolute',
-                              top: '2px',
-                              left: selectedUserIds.has(user.id) ? '22px' : '2px',
-                              width: '20px',
-                              height: '20px',
-                              background: 'white',
-                              borderRadius: '50%',
-                              transition: 'all 0.3s ease',
-                              boxShadow: '0 2px 4px rgba(0, 0, 0, 0.2)'
-                            }}></div>
-                          </div>
+                          <ToggleSwitch
+                            size="sm"
+                            checked={selectedUserIds.has(user.id)}
+                            ariaLabel={selectedUserIds.has(user.id) ? 'Remover usuário da seleção' : 'Adicionar usuário à seleção'}
+                            onChange={() => {
+                              const newSelected = new Set(selectedUserIds)
+                              if (newSelected.has(user.id)) newSelected.delete(user.id); else newSelected.add(user.id)
+                              setSelectedUserIds(newSelected)
+                            }}
+                          />
                         </div>
                       ))
                     ) : (
@@ -740,13 +752,14 @@ export default function Departamentos() {
         </div>
       )}
 
+      </div>
+
       <Toast
         message={toast.message}
         type={toast.type}
         visible={toast.visible}
         onClose={() => setToast({ ...toast, visible: false })}
       />
-      </div>
     </div>
   )
 }
