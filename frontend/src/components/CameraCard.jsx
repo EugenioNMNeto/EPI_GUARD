@@ -2,7 +2,7 @@ import React from 'react'
 import { FiEdit, FiTrash2, FiCheckCircle, FiAlertCircle } from 'react-icons/fi'
 import ToggleSwitch from './ToggleSwitch'
 
-export default function CameraCard({ camera, onEdit, onDelete, onToggle }) {
+export default function CameraCard({ camera, onEdit, onDelete, onToggle, isUpdating, isDeleting }) {
   return (
     <div className="camera-card">
       <div className="camera-header">
@@ -12,6 +12,7 @@ export default function CameraCard({ camera, onEdit, onDelete, onToggle }) {
             className="btn-secondary"
             onClick={() => onEdit(camera)}
             title="Editar"
+            disabled={isUpdating || isDeleting}
           >
             <FiEdit size={14} />
           </button>
@@ -19,8 +20,13 @@ export default function CameraCard({ camera, onEdit, onDelete, onToggle }) {
             className="btn-danger"
             onClick={() => onDelete(camera)}
             title="Excluir"
+            disabled={isUpdating || isDeleting}
           >
-            <FiTrash2 size={14} />
+            {isDeleting ? (
+              <div className="loading-spinner-small"></div>
+            ) : (
+              <FiTrash2 size={14} />
+            )}
           </button>
         </div>
       </div>

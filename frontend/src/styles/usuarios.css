@@ -99,6 +99,30 @@
   border-radius: 12px;
   border: 1px solid var(--color-border);
   overflow: hidden;
+  max-height: calc(100vh - 200px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-accent) var(--color-surface-alt);
+  position: relative;
+}
+
+/* Scrollbar styles for WebKit browsers */
+.users-table-container::-webkit-scrollbar {
+  width: 8px;
+}
+
+.users-table-container::-webkit-scrollbar-track {
+  background: var(--color-surface-alt);
+  border-radius: 4px;
+}
+
+.users-table-container::-webkit-scrollbar-thumb {
+  background: var(--color-accent);
+  border-radius: 4px;
+}
+
+.users-table-container::-webkit-scrollbar-thumb:hover {
+  background: var(--color-accent-alt);
 }
 
 .users-table {
@@ -120,6 +144,9 @@
   font-size: 14px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
+  position: sticky;
+  top: 0;
+  z-index: 10;
 }
 
 .users-table tbody tr:hover {
@@ -610,6 +637,8 @@
 
   .users-table-container {
     overflow-x: auto;
+    overflow-y: auto;
+    max-height: calc(100vh - 160px);
   }
 
   .users-table {

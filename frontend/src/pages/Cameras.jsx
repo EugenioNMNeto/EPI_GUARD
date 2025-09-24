@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react'
 import api from '../api/api'
 import '../styles/cameras.css'
 import '../styles/common.css'
-import { FiPlus, FiEdit, FiTrash2, FiX, FiCheckCircle, FiAlertCircle } from 'react-icons/fi'
+import { FiEdit, FiTrash2, FiX, FiCheckCircle, FiAlertCircle } from 'react-icons/fi'
 import Toast from '../components/Toast'
 import CameraCard from '../components/CameraCard'
 import { usePagination } from '../hooks/usePagination'
@@ -19,6 +19,7 @@ export default function Cameras() {
   const [searchLocation, setSearchLocation] = useState('')
   // paginação via hook
   const [updatingCameraId, setUpdatingCameraId] = useState(null)
+  const [deletingCameraId, setDeletingCameraId] = useState(null)
 
   // Form state
   const [formData, setFormData] = useState({
@@ -71,12 +72,6 @@ export default function Cameras() {
     })
   }
 
-  const openCreateModal = () => {
-    setEditingCamera(null)
-    resetForm()
-    setShowModal(true)
-  }
-
   const openEditModal = (camera) => {
     setEditingCamera(camera)
     setFormData({
@@ -98,41 +93,54 @@ export default function Cameras() {
   const handleSubmit = async (e) => {
     e.preventDefault()
 
+    if (!editingCamera) {
+      setToast({ visible: true, message: 'Erro: Nenhuma câmera selecionada para editar', type: 'error' })
+      return
+    }
+
     try {
       const dataToSend = {
         ...formData,
         department_id: formData.department_id ? parseInt(formData.department_id) : null
       }
 
-      if (editingCamera) {
-        await api.put(`/cameras/${editingCamera.id}`, dataToSend)
-        setToast({ visible: true, message: 'Câmera atualizada com sucesso!', type: 'success' })
-      } else {
-        await api.post('/cameras/', dataToSend)
-        setToast({ visible: true, message: 'Câmera criada com sucesso!', type: 'success' })
-      }
+      await api.put(`/cameras/${editingCamera.id}`, dataToSend)
+      setToast({ visible: true, message: 'Câmera atualizada com sucesso!', type: 'success' })
 
       closeModal()
       loadCameras()
     } catch (err) {
-      console.error('Error saving camera:', err)
-      const errorMessage = err.response?.data?.detail || 'Erro ao salvar câmera'
+      console.error('Error updating camera:', err)
+      const errorMessage = err.response?.data?.detail || 'Erro ao atualizar câmera'
       setToast({ visible: true, message: errorMessage, type: 'error' })
     }
   }
 
   const handleDelete = async (camera) => {
-    if (!window.confirm(`Tem certeza que deseja excluir a câmera "${camera.name}"?`)) {
+    const confirmMessage = `Tem certeza que deseja excluir a câmera "${camera.name}"?
+    
+Esta ação não pode ser desfeita e a câmera será removida permanentemente do sistema.`
+    
+    if (!window.confirm(confirmMessage)) {
       return
     }
 
     try {
+      setDeletingCameraId(camera.id)
       await api.delete(`/cameras/${camera.id}`)
-      setToast({ visible: true, message: 'Câmera excluída com sucesso!', type: 'success' })
+      setToast({ visible: true, message: `Câmera "${camera.name}" excluída com sucesso!`, type: 'success' })
       loadCameras()
+      
+      // Se a câmera excluída era a selecionada, limpar seleção
+      if (selectedCamera && selectedCamera.id === camera.id) {
+        setSelectedCamera(null)
+      }
     } catch (err) {
       console.error('Error deleting camera:', err)
-      setToast({ visible: true, message: 'Erro ao excluir câmera', type: 'error' })
+      const errorMessage = err.response?.data?.detail || 'Erro ao excluir câmera'
+      setToast({ visible: true, message: errorMessage, type: 'error' })
+    } finally {
+      setDeletingCameraId(null)
     }
   }
 
@@ -208,11 +216,10 @@ export default function Cameras() {
   return (
     <div className="cameras-container">
       <div className="cameras-header">
-        <h2>Gerenciamento de Câmeras</h2>
-        <button className="btn-primary" onClick={openCreateModal}>
-          <FiPlus size={16} />
-          Nova Câmera
-        </button>
+        <div>
+          <h2>Gerenciamento de Câmeras</h2>
+          <p>Visualize e configure suas câmeras conectadas</p>
+        </div>
       </div>
 
       <div className="filters-bar">
@@ -251,6 +258,8 @@ export default function Cameras() {
             onEdit={openEditModal}
             onDelete={handleDelete}
             onToggle={toggleCameraActive}
+            isUpdating={updatingCameraId === camera.id}
+            isDeleting={deletingCameraId === camera.id}
           />
         ))}
       </div>
@@ -290,7 +299,7 @@ export default function Cameras() {
         <div className="modal-overlay" onClick={closeModal}>
           <div className="modal-content" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
-              <h3>{editingCamera ? 'Editar Câmera' : 'Nova Câmera'}</h3>
+              <h3>Editar Câmera</h3>
               <button className="modal-close" onClick={closeModal} aria-label="Fechar">
                 <FiX />
               </button>
@@ -364,7 +373,7 @@ export default function Cameras() {
                   Cancelar
                 </button>
                 <button type="submit" className="btn-primary">
-                  {editingCamera ? 'Atualizar' : 'Criar'}
+                  Atualizar
                 </button>
               </div>
             </form>

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useAuth } from '../auth/AuthProvider'
-import { FiCamera, FiMonitor, FiShield, FiUser, FiClock, FiMapPin } from 'react-icons/fi'
+import { FiCamera, FiMonitor, FiShield, FiUser, FiClock, FiMapPin, FiCheckCircle, FiAlertCircle } from 'react-icons/fi'
 import api from '../api/api'
 import '../styles/inicio.css'
 
@@ -10,6 +10,13 @@ export default function Inicio(){
   const [loading, setLoading] = useState(true)
   const [selectedCamera, setSelectedCamera] = useState(null)
   const [currentTime, setCurrentTime] = useState(new Date())
+  const [detectionStatus, setDetectionStatus] = useState({ 
+    isDetecting: false, 
+    newCamerasFound: 0, 
+    lastDetection: null,
+    permissionRequested: false,
+    permissionDenied: false
+  })
 
   // Debug do usuário
   console.log('👤 Dados do usuário:', user)
@@ -26,11 +33,197 @@ export default function Inicio(){
   useEffect(() => {
     if (user) {
       console.log('🚀 Usuário autenticado, carregando câmeras...')
-      loadCameras()
+      detectAndRegisterCameras()
     } else {
       console.log('⚠️ Usuário não autenticado')
     }
   }, [user])
+
+  // Detectar câmeras disponíveis no dispositivo
+  const detectAvailableCameras = async () => {
+    try {
+      console.log('🔍 Detectando câmeras disponíveis...')
+      
+      // Verificar se o navegador suporta getUserMedia
+      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+        console.log('⚠️ API de mídia não suportada pelo navegador')
+        return []
+      }
+
+      // Primeiro, tentar enumerar dispositivos sem permissão (labels limitados)
+      let devices = await navigator.mediaDevices.enumerateDevices()
+      let videoDevices = devices.filter(device => device.kind === 'videoinput')
+      
+      // Se encontrar dispositivos mas sem labels, solicitar permissão
+      if (videoDevices.length > 0 && !videoDevices[0].label) {
+        console.log('📹 Câmeras detectadas, solicitando permissão para detalhes...')
+        
+        setDetectionStatus(prev => ({ ...prev, permissionRequested: true }))
+        
+        try {
+          // Solicitar permissão temporariamente
+          const stream = await navigator.mediaDevices.getUserMedia({ 
+            video: { 
+              width: 320, 
+              height: 240 
+            } 
+          })
+          
+          // Parar o stream imediatamente
+          stream.getTracks().forEach(track => track.stop())
+          
+          // Re-enumerar com labels completos
+          devices = await navigator.mediaDevices.enumerateDevices()
+          videoDevices = devices.filter(device => device.kind === 'videoinput')
+          
+          setDetectionStatus(prev => ({ ...prev, permissionRequested: false }))
+          
+        } catch (permissionError) {
+          console.log('⚠️ Permissão de câmera negada pelo usuário')
+          
+          setDetectionStatus(prev => ({ 
+            ...prev, 
+            permissionRequested: false, 
+            permissionDenied: true 
+          }))
+          
+          // Mesmo sem permissão, podemos registrar câmeras genéricas
+          return videoDevices.map((device, index) => ({
+            deviceId: device.deviceId,
+            label: `Câmera ${index + 1}`,
+            groupId: device.groupId,
+            hasPermission: false
+          }))
+        }
+      }
+      
+      console.log(`📹 ${videoDevices.length} câmeras detectadas:`, videoDevices)
+      
+      return videoDevices.map(device => ({
+        deviceId: device.deviceId,
+        label: device.label || `Câmera ${device.deviceId.substring(0, 8)}`,
+        groupId: device.groupId,
+        hasPermission: true
+      }))
+    } catch (error) {
+      console.error('❌ Erro ao detectar câmeras:', error)
+      return []
+    }
+  }
+
+  // Registrar câmera no backend
+  const registerCamera = async (detectedCamera, index) => {
+    try {
+      const cameraData = {
+        name: detectedCamera.label || `Webcam ${index + 1}`,
+        location: 'Local',
+        stream_url: `device:${detectedCamera.deviceId}`,
+        department_id: null,
+        selected_labels: ['person', 'helmet', 'safety-vest', 'gloves'],
+        is_active: true
+      }
+
+      console.log('📝 Registrando câmera:', cameraData.name)
+      
+      const response = await api.post('/cameras/', cameraData)
+      console.log('✅ Câmera registrada com sucesso:', response.data)
+      
+      return response.data
+    } catch (error) {
+      console.error('❌ Erro ao registrar câmera:', error)
+      return null
+    }
+  }
+
+  // Detectar e registrar câmeras automaticamente
+  const detectAndRegisterCameras = async () => {
+    try {
+      setLoading(true)
+      setDetectionStatus(prev => ({ 
+        ...prev, 
+        isDetecting: true, 
+        permissionDenied: false 
+      }))
+      console.log('🎬 Iniciando detecção e registro de câmeras...')
+
+      // Primeiro, carregar câmeras existentes
+      const existingResponse = await api.get('/cameras/')
+      const existingCameras = existingResponse.data
+      console.log(`📊 ${existingCameras.length} câmeras já registradas`)
+
+      // Detectar câmeras disponíveis
+      const availableCameras = await detectAvailableCameras()
+      
+      if (availableCameras.length === 0) {
+        console.log('📷 Nenhuma câmera disponível detectada')
+        setCameras(existingCameras)
+        setDetectionStatus(prev => ({ 
+          ...prev, 
+          isDetecting: false, 
+          lastDetection: new Date() 
+        }))
+        return
+      }
+
+      // Verificar quais câmeras são novas
+      const newCameras = []
+      for (let i = 0; i < availableCameras.length; i++) {
+        const camera = availableCameras[i]
+        const streamUrl = `device:${camera.deviceId}`
+        
+        // Verificar se já existe uma câmera com este stream_url
+        const alreadyExists = existingCameras.some(existing => 
+          existing.stream_url === streamUrl
+        )
+        
+        if (!alreadyExists) {
+          console.log(`🆕 Nova câmera detectada: ${camera.label}`)
+          const registered = await registerCamera(camera, i)
+          if (registered) {
+            newCameras.push(registered)
+          }
+        } else {
+          console.log(`✅ Câmera já registrada: ${camera.label}`)
+        }
+      }
+
+      // Recarregar lista final
+      const finalResponse = await api.get('/cameras/')
+      setCameras(finalResponse.data)
+      
+      setDetectionStatus({
+        isDetecting: false,
+        newCamerasFound: newCameras.length,
+        lastDetection: new Date()
+      })
+
+      if (newCameras.length > 0) {
+        console.log(`🎉 ${newCameras.length} novas câmeras registradas!`)
+        
+        // Esconder notificação de sucesso após 5 segundos
+        setTimeout(() => {
+          setDetectionStatus(prev => ({ ...prev, newCamerasFound: 0 }))
+        }, 5000)
+      }
+
+      // Selecionar primeira câmera ativa
+      const activeCamera = finalResponse.data.find(camera => camera.is_active)
+      if (activeCamera) {
+        setSelectedCamera(activeCamera)
+        console.log('🎯 Câmera selecionada:', activeCamera.name)
+      }
+
+    } catch (error) {
+      console.error('❌ Erro no processo de detecção:', error)
+      setDetectionStatus(prev => ({ 
+        ...prev, 
+        isDetecting: false, 
+        lastDetection: new Date() 
+      }))
+    } finally {
+      setLoading(false)
+    }
+  }
 
   const loadCameras = async () => {
     try {
@@ -94,7 +287,7 @@ export default function Inicio(){
                 {getGreeting()}, <span className="user-name">{user?.name || 'Usuário'}</span>!
               </h1>
               <p className="greeting-subtitle">
-                Bem-vindo ao sistema de monitoramento EPI Guard
+                Bem-vindo ao EPIGuard
               </p>
             </div>
             <div className="datetime-container">
@@ -130,15 +323,54 @@ export default function Inicio(){
             <FiCamera className="section-icon" />
             Câmeras Disponíveis
           </h2>
-          <span className="cameras-count">
-            {cameras.filter(c => c.is_active).length} de {cameras.length} ativas
-          </span>
+          <div className="cameras-status">
+            <span className="cameras-count">
+              {cameras.filter(c => c.is_active).length} de {cameras.length} ativas
+            </span>
+            {detectionStatus.permissionRequested && (
+              <span className="detection-status permission">
+                <div className="loading-spinner-small"></div>
+                Aguardando permissão de câmera...
+              </span>
+            )}
+            {detectionStatus.isDetecting && !detectionStatus.permissionRequested && (
+              <span className="detection-status detecting">
+                <div className="loading-spinner-small"></div>
+                Detectando câmeras...
+              </span>
+            )}
+            {!detectionStatus.isDetecting && detectionStatus.newCamerasFound > 0 && (
+              <span className="detection-status success">
+                <FiCheckCircle size={14} />
+                {detectionStatus.newCamerasFound} nova(s) câmera(s) encontrada(s)!
+              </span>
+            )}
+            {detectionStatus.permissionDenied && (
+              <span className="detection-status warning">
+                <FiAlertCircle size={14} />
+                Permissão de câmera negada
+              </span>
+            )}
+          </div>
         </div>
 
         {loading ? (
           <div className="loading-container">
             <div className="loading-spinner"></div>
             <p>Carregando câmeras...</p>
+          </div>
+        ) : detectionStatus.permissionDenied ? (
+          <div className="permission-denied-container">
+            <FiCamera size={48} />
+            <h3>Permissão de câmera necessária</h3>
+            <p>Para detectar câmeras automaticamente, é necessário permitir o acesso à câmera.</p>
+            <button 
+              className="btn-primary retry-detection" 
+              onClick={detectAndRegisterCameras}
+            >
+              <FiCamera size={16} />
+              Tentar novamente
+            </button>
           </div>
         ) : cameras.length === 0 ? (
           <div className="no-cameras">

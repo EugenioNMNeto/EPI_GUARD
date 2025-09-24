@@ -99,6 +99,30 @@
   border-radius: 12px;
   border: 1px solid var(--color-border);
   overflow: hidden;
+  max-height: calc(100vh - 200px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-accent) var(--color-surface-alt);
+  position: relative;
+}
+
+/* Scrollbar styles for WebKit browsers */
+.departments-table-container::-webkit-scrollbar {
+  width: 8px;
+}
+
+.departments-table-container::-webkit-scrollbar-track {
+  background: var(--color-surface-alt);
+  border-radius: 4px;
+}
+
+.departments-table-container::-webkit-scrollbar-thumb {
+  background: var(--color-accent);
+  border-radius: 4px;
+}
+
+.departments-table-container::-webkit-scrollbar-thumb:hover {
+  background: var(--color-accent-alt);
 }
 
 .departments-table {
@@ -120,6 +144,9 @@
   font-size: 14px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
+  position: sticky;
+  top: 0;
+  z-index: 10;
 }
 
 .departments-table tbody tr:hover {
@@ -269,7 +296,8 @@
   align-items: center;
   justify-content: center;
   z-index: 2000;
-  padding: 20px;
+  padding: 16px;
+  overflow-y: auto;
 }
 
 .modal {
@@ -278,9 +306,11 @@
   border: 1px solid var(--color-border);
   width: 100%;
   max-width: 500px;
-  max-height: 90vh;
-  overflow: visible;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
   box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+  margin: auto;
+  position: relative;
 }
 
 .modal-small {
@@ -294,6 +324,8 @@
   padding: 24px;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface-alt);
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .modal-header h3 {
@@ -326,15 +358,19 @@
 
 .modal-body {
   padding: 24px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .modal-footer {
   display: flex;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 12px;
   padding: 24px;
   border-top: 1px solid var(--color-border);
   background: var(--color-surface-alt);
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .form-group {
@@ -468,8 +504,6 @@
 
 /* User selection list */
 .user-selection-list {
-  max-height: 300px;
-  overflow-y: auto;
   border: 2px solid var(--color-border);
   border-radius: 12px;
   padding: 16px;
@@ -690,6 +724,8 @@
 
   .departments-table-container {
     overflow-x: auto;
+    overflow-y: auto;
+    max-height: calc(100vh - 160px);
   }
 
   .departments-table {
@@ -741,3 +777,167 @@ tbody tr td .status-toggle:focus-visible { outline: 2px solid var(--color-accent
 .status-toggle.loading { pointer-events: none; filter: brightness(0.85); position: relative; }
 .status-toggle.loading::after { content: ''; position: absolute; inset:0; border-radius:inherit; background: repeating-linear-gradient(45deg, rgba(255,255,255,0.15) 0 6px, transparent 6px 12px); animation: statusStripe 0.8s linear infinite; mix-blend-mode: overlay; }
 @keyframes statusStripe { to { background-position: 40px 0; } }
+
+/* User Selection Styles */
+.user-selection-list {
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  background: var(--color-bg);
+  margin-top: 8px;
+}
+
+.user-toggle-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  margin: 4px 0;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: all var(--transition-std);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.user-toggle-item.selected {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.05), rgba(29, 78, 216, 0.05));
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.2);
+}
+
+.user-info {
+  flex: 1;
+}
+
+.user-name {
+  font-weight: 600;
+  color: var(--color-text);
+  margin-bottom: 2px;
+}
+
+.user-details {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.user-selection-counter {
+  margin-top: 12px;
+  padding: 8px 12px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(5, 150, 105, 0.1));
+  border: 1px solid rgba(16, 185, 129, 0.2);
+  border-radius: var(--radius-sm);
+  color: #059669;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
+}
+
+.empty-users-state {
+  text-align: center;
+  color: var(--color-text-muted);
+  padding: 40px 20px;
+  font-size: 14px;
+}
+
+.empty-users-state .icon {
+  font-size: 24px;
+  margin-bottom: 8px;
+}
+
+.form-description {
+  font-size: 14px;
+  color: var(--color-text-muted);
+  margin: 4px 0 12px 0;
+}
+
+.search-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-text-muted);
+}
+
+.table-center {
+  text-align: center;
+}
+
+.modal-manage-users {
+  max-width: 600px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-accent) var(--color-surface-alt);
+}
+
+/* Scrollbar styles for WebKit browsers */
+.modal-manage-users::-webkit-scrollbar {
+  width: 8px;
+}
+
+.modal-manage-users::-webkit-scrollbar-track {
+  background: var(--color-surface-alt);
+  border-radius: 4px;
+}
+
+.modal-manage-users::-webkit-scrollbar-thumb {
+  background: var(--color-accent);
+  border-radius: 4px;
+}
+
+.modal-manage-users::-webkit-scrollbar-thumb:hover {
+  background: var(--color-accent-alt);
+}
+
+.user-checkbox {
+  display: block;
+  margin: 8px 0;
+  cursor: pointer;
+}
+
+.user-checkbox input[type="checkbox"] {
+  margin-right: 8px;
+}
+
+/* Responsividade para modais */
+@media (max-width: 768px) {
+  .modal-overlay {
+    padding: 8px;
+    align-items: flex-start;
+    padding-top: 20px;
+  }
+  
+  .modal {
+    max-width: none;
+    width: calc(100% - 16px);
+    max-height: calc(100vh - 40px);
+    border-radius: 8px;
+  }
+  
+  .modal-manage-users {
+    max-width: none;
+    width: calc(100% - 16px);
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  
+  .modal-header {
+    padding: 16px;
+  }
+  
+  .modal-body {
+    padding: 16px;
+  }
+  
+  .modal-footer {
+    padding: 16px;
+    flex-direction: column-reverse;
+    gap: 8px;
+    justify-content: center;
+  }
+  
+}

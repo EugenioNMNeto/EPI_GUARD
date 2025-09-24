@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import ToggleSwitch from '../components/ToggleSwitch'
-import { FiTrash2, FiEdit, FiSearch, FiUsers } from 'react-icons/fi'
+import { FiTrash2, FiEdit, FiSearch } from 'react-icons/fi'
 import api from '../api/api'
 import { useAuth } from '../auth/AuthProvider'
 import '../styles/departamentos.css' // Dedicated CSS for departments
@@ -353,7 +353,7 @@ export default function Departamentos() {
       <div className="departamentos-content">
         <div className="search-bar">
           <div className="search-input">
-            <FiSearch style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
+            <FiSearch className="search-icon" />
             <input
               type="text"
               placeholder="Buscar departamentos..."
@@ -375,8 +375,8 @@ export default function Departamentos() {
             <tr>
               <th>Nome</th>
               <th>Ativo</th>
-              <th style={{ textAlign: 'center' }}>Usuários</th>
-              <th style={{ textAlign: 'center' }}>Ações</th>
+              <th className="table-center">Usuários</th>
+              <th className="table-center">Ações</th>
             </tr>
           </thead>
           <tbody>
@@ -391,8 +391,8 @@ export default function Departamentos() {
                     onChange={() => handleToggleStatus(dept)}
                   />
                 </td>
-                <td style={{ textAlign: 'center' }}>{dept.quantidade_usuarios || 0}</td>
-                <td style={{ textAlign: 'center' }}>
+                <td className="table-center">{dept.quantidade_usuarios || 0}</td>
+                <td className="table-center">
                   <div className="action-buttons">
                     <button
                       onClick={() => openEditModal(dept)}
@@ -455,44 +455,24 @@ export default function Departamentos() {
 
                 <div className="form-group">
                   <label>Usuários da Equipe</label>
-                  <p style={{ fontSize: '14px', color: '#666', margin: '4px 0 12px 0' }}>
+                  <p className="form-description">
                     Selecione os usuários que farão parte desta equipe:
                   </p>
-                  <div className="user-selection-list" style={{ 
-                    maxHeight: '250px', 
-                    overflowY: 'auto', 
-                    border: '2px solid var(--color-border)', 
-                    borderRadius: '12px',
-                    padding: '16px',
-                    background: 'var(--color-bg)',
-                    marginTop: '8px'
-                  }}>
+                  <div className="user-selection-list">
                     {allUsers.length > 0 ? (
                       allUsers.map((user) => (
-                        <div key={user.id} className={`user-toggle-item ${createSelectedUserIds.has(user.id) ? 'selected' : ''}`} style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '14px 18px',
-                          margin: '4px 0',
-                          borderRadius: '10px',
-                          background: createSelectedUserIds.has(user.id) ? 'linear-gradient(135deg, rgba(37, 99, 235, 0.05), rgba(29, 78, 216, 0.05))' : 'var(--color-surface)',
-                          border: createSelectedUserIds.has(user.id) ? '2px solid var(--color-accent)' : '2px solid transparent',
-                          cursor: 'pointer',
-                          transition: 'all 0.3s ease',
-                          boxShadow: createSelectedUserIds.has(user.id) ? '0 0 0 1px rgba(37, 99, 235, 0.2)' : '0 1px 3px rgba(0, 0, 0, 0.1)'
-                        }} onClick={() => {
-                          const newSelected = new Set(createSelectedUserIds)
-                          if (newSelected.has(user.id)) {
-                            newSelected.delete(user.id)
-                          } else {
-                            newSelected.add(user.id)
-                          }
-                          setCreateSelectedUserIds(newSelected)
-                        }}>
-                          <div style={{ flex: 1 }}>
-                            <div style={{ fontWeight: 600, color: 'var(--color-text)', marginBottom: '2px' }}>{user.username}</div>
-                            <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
+                        <div 
+                          key={user.id} 
+                          className={`user-toggle-item ${createSelectedUserIds.has(user.id) ? 'selected' : ''}`}
+                          onClick={() => {
+                            const newSelected = new Set(createSelectedUserIds)
+                            if (newSelected.has(user.id)) newSelected.delete(user.id); else newSelected.add(user.id)
+                            setCreateSelectedUserIds(newSelected)
+                          }}
+                        >
+                          <div className="user-info">
+                            <div className="user-name">{user.username}</div>
+                            <div className="user-details">
                               {user.email || 'Sem email'} • {user.role === 'admin' ? 'Administrador' : 'Usuário'}
                             </div>
                           </div>
@@ -509,24 +489,14 @@ export default function Departamentos() {
                         </div>
                       ))
                     ) : (
-                      <div style={{ textAlign: 'center', color: 'var(--color-text-muted)', padding: '40px 20px', fontSize: '14px' }}>
-                        <div style={{ fontSize: '24px', marginBottom: '8px' }}>👥</div>
+                      <div className="empty-users-state">
+                        <div className="icon">👥</div>
                         Carregando usuários...
                       </div>
                     )}
                   </div>
                   {createSelectedUserIds.size > 0 && (
-                    <div className="user-selection-counter" style={{
-                      marginTop: '12px',
-                      padding: '8px 12px',
-                      background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(5, 150, 105, 0.1))',
-                      border: '1px solid rgba(16, 185, 129, 0.2)',
-                      borderRadius: '8px',
-                      color: '#059669',
-                      fontSize: '13px',
-                      fontWeight: 500,
-                      textAlign: 'center'
-                    }}>
+                    <div className="user-selection-counter">
                       ✓ {createSelectedUserIds.size} usuário{createSelectedUserIds.size !== 1 ? 's' : ''} selecionado{createSelectedUserIds.size !== 1 ? 's' : ''}
                     </div>
                   )}
@@ -589,44 +559,24 @@ export default function Departamentos() {
 
                 <div className="form-group">
                   <label>Usuários da Equipe</label>
-                  <p style={{ fontSize: '14px', color: '#666', margin: '4px 0 12px 0' }}>
+                  <p className="form-description">
                     Selecione os usuários que farão parte desta equipe:
                   </p>
-                  <div className="user-selection-list" style={{
-                    maxHeight: '250px',
-                    overflowY: 'auto',
-                    border: '2px solid var(--color-border)',
-                    borderRadius: '12px',
-                    padding: '16px',
-                    background: 'var(--color-bg)',
-                    marginTop: '8px'
-                  }}>
+                  <div className="user-selection-list">
                     {allUsers.length > 0 ? (
                       allUsers.map((user) => (
-                        <div key={user.id} className={`user-toggle-item ${selectedUserIds.has(user.id) ? 'selected' : ''}`} style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '14px 18px',
-                          margin: '4px 0',
-                          borderRadius: '10px',
-                          background: selectedUserIds.has(user.id) ? 'linear-gradient(135deg, rgba(37, 99, 235, 0.05), rgba(29, 78, 216, 0.05))' : 'var(--color-surface)',
-                          border: selectedUserIds.has(user.id) ? '2px solid var(--color-accent)' : '2px solid transparent',
-                          cursor: 'pointer',
-                          transition: 'all 0.3s ease',
-                          boxShadow: selectedUserIds.has(user.id) ? '0 0 0 1px rgba(37, 99, 235, 0.2)' : '0 1px 3px rgba(0, 0, 0, 0.1)'
-                        }} onClick={() => {
-                          const newSelected = new Set(selectedUserIds)
-                          if (newSelected.has(user.id)) {
-                            newSelected.delete(user.id)
-                          } else {
-                            newSelected.add(user.id)
-                          }
-                          setSelectedUserIds(newSelected)
-                        }}>
-                          <div style={{ flex: 1 }}>
-                            <div style={{ fontWeight: 600, color: 'var(--color-text)', marginBottom: '2px' }}>{user.username}</div>
-                            <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
+                        <div 
+                          key={user.id} 
+                          className={`user-toggle-item ${selectedUserIds.has(user.id) ? 'selected' : ''}`}
+                          onClick={() => {
+                            const newSelected = new Set(selectedUserIds)
+                            if (newSelected.has(user.id)) newSelected.delete(user.id); else newSelected.add(user.id)
+                            setSelectedUserIds(newSelected)
+                          }}
+                        >
+                          <div className="user-info">
+                            <div className="user-name">{user.username}</div>
+                            <div className="user-details">
                               {user.email || 'Sem email'} • {user.role === 'admin' ? 'Administrador' : 'Usuário'}
                             </div>
                           </div>
@@ -643,23 +593,14 @@ export default function Departamentos() {
                         </div>
                       ))
                     ) : (
-                      <div style={{ textAlign: 'center', color: 'var(--color-text-muted)', padding: '40px 20px', fontSize: '14px' }}>
-                        <div style={{ fontSize: '24px', marginBottom: '8px' }}>👥</div>
+                      <div className="empty-users-state">
+                        <div className="icon">👥</div>
                         Carregando usuários...
                       </div>
                     )}
                   </div>
                   {selectedUserIds.size > 0 && (
-                    <div className="user-selection-counter" style={{
-                      marginTop: '12px',
-                      padding: '8px 12px',
-                      background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(5, 150, 105, 0.1))',
-                      border: '1px solid rgba(16, 185, 129, 0.2)',
-                      borderRadius: '8px',
-                      fontSize: '12px',
-                      color: '#065f46',
-                      fontWeight: 500
-                    }}>
+                    <div className="user-selection-counter">
                       ✓ {selectedUserIds.size} usuário{selectedUserIds.size !== 1 ? 's' : ''} selecionado{selectedUserIds.size !== 1 ? 's' : ''}
                     </div>
                   )}
@@ -712,7 +653,7 @@ export default function Departamentos() {
       {/* Manage Users Modal */}
       {showManageUsersModal && selectedDepartmentForUsers && (
         <div className="modal-overlay" onClick={() => setShowManageUsersModal(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '600px', maxHeight: '80vh', overflow: 'auto' }}>
+          <div className="modal modal-manage-users" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3>Gerenciar Usuários - {selectedDepartmentForUsers.nome}</h3>
             </div>
@@ -733,7 +674,6 @@ export default function Departamentos() {
                         }
                         setSelectedUserIds(newSelected)
                       }}
-                      style={{ marginRight: 8 }}
                     />
                     {usr.username} ({usr.email || 'Sem email'})
                   </label>

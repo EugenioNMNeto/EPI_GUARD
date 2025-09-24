@@ -101,3 +101,33 @@
 }
 @keyframes spin { to { transform: rotate(360deg);} }
 
+/* Global Scrollbar Styles */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-accent) var(--color-surface-alt);
+}
+
+/* Scrollbar styles for WebKit browsers (Chrome, Safari, Edge) */
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--color-surface-alt);
+  border-radius: 4px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--color-accent);
+  border-radius: 4px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--color-accent-alt);
+}
+
+*::-webkit-scrollbar-corner {
+  background: var(--color-surface-alt);
+}
+
