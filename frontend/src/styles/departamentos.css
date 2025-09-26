@@ -472,13 +472,14 @@
 .toggle-switch {
   position: relative;
   display: inline-block;
-  width: 48px;
-  height: 24px;
+  width: 44px;
+  height: 22px;
   background: none;
   border: none;
   cursor: pointer;
   outline: none;
   padding: 0;
+  box-sizing: border-box;
 }
 
 .toggle-track {
@@ -488,8 +489,9 @@
   width: 100%;
   height: 100%;
   background: rgba(239, 68, 68, 0.8);
-  border-radius: 12px;
+  border-radius: 11px;
   display: block;
+  box-sizing: border-box;
 }
 
 .toggle-switch.on .toggle-track {
@@ -500,29 +502,28 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   background: #ffffff;
   border-radius: 50%;
   display: block;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-  border: 1px solid rgba(0, 0, 0, 0.1);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  box-sizing: border-box;
 }
 
 .toggle-switch.on .toggle-knob {
   left: 24px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 
 /* Tamanhos diferentes */
 .toggle-switch.toggle-md {
-  width: 48px;
-  height: 24px;
+  width: 44px;
+  height: 22px;
 }
 
 .toggle-switch.toggle-md .toggle-knob {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   top: 2px;
 }
 

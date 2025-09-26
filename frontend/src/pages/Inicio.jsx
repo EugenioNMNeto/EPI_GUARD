@@ -123,23 +123,29 @@ export default function Inicio(){
 
   // Gerenciar stream da câmera selecionada
   useEffect(() => {
-    if (!selectedCamera) {
-      if (cameraStream) {
-        cameraStream.getTracks().forEach(track => track.stop())
-        setCameraStream(null)
+    const setupCamera = async () => {
+      if (!selectedCamera) {
+        if (cameraStream) {
+          cameraStream.getTracks().forEach(track => track.stop())
+          setCameraStream(null)
+        }
+        return
       }
-      return
-    }
 
-    // Stop existing stream before starting new one
-    if (cameraStream) {
-      cameraStream.getTracks().forEach(track => track.stop())
-      setCameraStream(null)
-    }
+      // Stop existing stream before starting new one
+      if (cameraStream) {
+        cameraStream.getTracks().forEach(track => {
+          track.stop()
+          console.log('Track stopped:', track.kind)
+        })
+        setCameraStream(null)
+        // Aguardar um pouco para garantir que a câmera seja liberada
+        await new Promise(resolve => setTimeout(resolve, 500))
+      }
 
-    const localInfo = parseLocalStreamUrl(selectedCamera.stream_url)
+      const localInfo = parseLocalStreamUrl(selectedCamera.stream_url)
 
-    if (localInfo && !detectionStatus.deviceBusy) {
+      if (localInfo && !detectionStatus.deviceBusy) {
       const constraints = localInfo.deviceId
         ? {
             video: {
@@ -157,6 +163,11 @@ export default function Inicio(){
 
       navigator.mediaDevices.getUserMedia(constraints).then(stream => {
         setCameraStream(stream)
+        // Reset deviceBusy status on successful connection
+        setDetectionStatus(prev => ({
+          ...prev,
+          deviceBusy: false
+        }))
       }).catch(err => {
         console.error('Erro ao acessar câmera local:', err)
         setCameraStream(null)
@@ -168,7 +179,26 @@ export default function Inicio(){
           setInferenceData(prev => ({
             ...prev,
             connected: false,
-            error: 'Não foi possível acessar a webcam. Verifique se outro aplicativo está usando o dispositivo.'
+            error: 'Não foi possível acessar a webcam. A câmera pode estar sendo usada por outro aplicativo. Feche outros programas que possam estar usando a câmera e tente novamente.'
+          }))
+          
+          // Tentar novamente após 3 segundos
+          setTimeout(() => {
+            console.log('Tentando reconectar à câmera...')
+            setDetectionStatus(prev => ({
+              ...prev,
+              deviceBusy: false
+            }))
+          }, 3000)
+        } else if (err?.name === 'NotAllowedError') {
+          setDetectionStatus(prev => ({
+            ...prev,
+            permissionDenied: true
+          }))
+          setInferenceData(prev => ({
+            ...prev,
+            connected: false,
+            error: 'Permissão de acesso à câmera negada. Verifique as configurações do navegador.'
           }))
         }
       })
@@ -178,6 +208,9 @@ export default function Inicio(){
       }
       setCameraStream(null)
     }
+    }
+
+    setupCamera()
   }, [selectedCamera, detectionStatus.deviceBusy])
 
   // Atualizar video element com o stream
@@ -722,6 +755,27 @@ export default function Inicio(){
               <span className="detection-status warning">
                 <FiAlertCircle size={14} />
                 Webcam em uso por outro aplicativo
+                <button 
+                  className="btn-retry-small" 
+                  onClick={() => {
+                    setDetectionStatus(prev => ({
+                      ...prev,
+                      deviceBusy: false
+                    }))
+                  }}
+                  style={{
+                    marginLeft: '8px',
+                    padding: '4px 8px',
+                    fontSize: '12px',
+                    background: 'var(--color-accent)',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '4px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Tentar novamente
+                </button>
               </span>
             )}
             {detectionStatus.timedOut && (
@@ -880,126 +934,11 @@ export default function Inicio(){
               </div>
 
               <div className="info-body">
-                <div className="info-chip-row">
-                  <span className={`info-chip ${inferenceData.connected ? 'info-chip--success' : 'info-chip--processing'}`}>
-                    {inferenceData.connected ? 'IA conectada' : 'Conectando IA'}
-                  </span>
-                  {inferenceData.connected && (
-                    <span className="info-chip info-chip--indigo">
-                      {detectionCountLabel}
-                    </span>
-                  )}
-                  {inferenceData.error && (
-                    <span className="info-chip info-chip--warning">
-                      <FiAlertCircle size={14} /> {inferenceData.error}
-                    </span>
-                  )}
-                  <span className="info-chip info-chip--primary">
-                    {activeCameraCount} de {cameras.length} ativas
-                  </span>
-                  {detectionStatus.permissionRequested && (
-                    <span className="info-chip info-chip--indigo">
-                      <span className="chip-spinner loading-spinner-small" aria-hidden="true"></span>
-                      Aguardando permissão
-                    </span>
-                  )}
-                  {detectionStatus.isDetecting && !detectionStatus.permissionRequested && (
-                    <span className="info-chip info-chip--processing">
-                      <span className="chip-spinner loading-spinner-small" aria-hidden="true"></span>
-                      Detectando câmeras
-                    </span>
-                  )}
-                  {detectionStatus.newCamerasFound > 0 && !detectionStatus.isDetecting && (
-                    <span className="info-chip info-chip--success">
-                      <FiCheckCircle size={14} /> {detectionStatus.newCamerasFound} nova(s)
-                    </span>
-                  )}
-                  {detectionStatus.permissionDenied && (
-                    <span className="info-chip info-chip--warning">
-                      <FiAlertCircle size={14} /> Permissão negada
-                    </span>
-                  )}
-                  {detectionStatus.deviceBusy && !detectionStatus.permissionDenied && (
-                    <span className="info-chip info-chip--warning">
-                      <FiAlertCircle size={14} /> Webcam em uso
-                    </span>
-                  )}
-                  {detectionStatus.timedOut && (
-                    <span className="info-chip info-chip--warning">
-                      <FiAlertCircle size={14} /> Conexão expirada
-                    </span>
-                  )}
+                <div className="info-placeholder">
+                  <FiMonitor size={48} />
+                  <h4>Em desenvolvimento</h4>
+                  <p>Informações da câmera em breve...</p>
                 </div>
-
-                {selectedCamera ? (
-                  <>
-                    <div className="info-grid">
-                      <div className="info-item">
-                        <span className="info-label">Status</span>
-                        <span className={`info-value status ${selectedCamera.is_active ? 'active' : 'inactive'}`}>
-                          {selectedCamera.is_active ? 'Ativa' : 'Inativa'}
-                        </span>
-                      </div>
-                      <div className="info-item">
-                        <span className="info-label">Localização</span>
-                        <span className="info-value">{selectedCamera.location || '—'}</span>
-                      </div>
-                      <div className="info-item">
-                        <span className="info-label">Departamento</span>
-                        <span className="info-value">{selectedCamera.department?.nome || 'Não atribuído'}</span>
-                      </div>
-                      <div className="info-item">
-                        <span className="info-label">Última detecção</span>
-                        <span className="info-value">{lastDetectionLabel}</span>
-                      </div>
-                      <div className="info-item">
-                        <span className="info-label">Detecções atuais</span>
-                        <span className="info-value">{inferenceData.connected ? detectionCountLabel : '—'}</span>
-                      </div>
-                    </div>
-
-                    <div className="info-epilist">
-                      <span className="info-label">EPIs Monitorados</span>
-                      <div className="epi-tags">
-                        {selectedCamera.selected_labels?.length ? (
-                          selectedCamera.selected_labels.map(label => (
-                            <span key={label} className="epi-tag">{translateLabel(label)}</span>
-                          ))
-                        ) : (
-                          <span className="no-epi">Nenhum EPI configurado</span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="info-detections">
-                      <span className="info-label">Objetos detectados agora</span>
-                      {currentDetections.length ? (
-                        <div className="detection-tag-list">
-                          {currentDetections.map((det, index) => {
-                            const label = det.class || det.label || det.name || det
-                            const confidence = typeof det.confidence === 'number' ? Math.round(det.confidence * 100) : null
-                            return (
-                              <span key={`${label}-${index}`} className="detection-tag">
-                                {translateLabel(label)}
-                                {confidence !== null && (
-                                  <span className="detection-confidence">{confidence}%</span>
-                                )}
-                              </span>
-                            )
-                          })}
-                        </div>
-                      ) : (
-                        <span className="no-epi">Nenhum item detectado neste instante</span>
-                      )}
-                    </div>
-                  </>
-                ) : (
-                  <div className="info-placeholder">
-                    <FiMonitor size={48} />
-                    <h4>Selecione uma câmera</h4>
-                    <p>Escolha um dispositivo na lista para exibir detalhes operacionais.</p>
-                  </div>
-                )}
               </div>
             </section>
           </div>
