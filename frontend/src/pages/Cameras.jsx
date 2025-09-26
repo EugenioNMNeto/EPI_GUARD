@@ -7,6 +7,7 @@ import Toast from '../components/Toast'
 import CameraCard from '../components/CameraCard'
 import { usePagination } from '../hooks/usePagination'
 import { AVAILABLE_LABELS, translateLabel } from '../utils/epiLabels'
+import CameraZoomModal from '../components/CameraZoomModal'
 
 export default function Cameras() {
   const [cameras, setCameras] = useState([])
@@ -15,6 +16,7 @@ export default function Cameras() {
   const [showModal, setShowModal] = useState(false)
   const [editingCamera, setEditingCamera] = useState(null)
   const [toast, setToast] = useState({ visible: false, message: '', type: 'success' })
+  const [zoomCamera, setZoomCamera] = useState(null)
   // Filtros / paginação
   const [searchName, setSearchName] = useState('')
   const [searchLocation, setSearchLocation] = useState('')
@@ -125,11 +127,6 @@ Esta ação não pode ser desfeita e a câmera será removida permanentemente do
       await api.delete(`/cameras/${camera.id}`)
       setToast({ visible: true, message: `Câmera "${camera.name}" excluída com sucesso!`, type: 'success' })
       loadCameras()
-      
-      // Se a câmera excluída era a selecionada, limpar seleção
-      if (selectedCamera && selectedCamera.id === camera.id) {
-        setSelectedCamera(null)
-      }
     } catch (err) {
       console.error('Error deleting camera:', err)
       const errorMessage = err.response?.data?.detail || 'Erro ao excluir câmera'
@@ -186,6 +183,20 @@ Esta ação não pode ser desfeita e a câmera será removida permanentemente do
   ), [cameras, searchName, searchLocation])
 
   const { page, setPage, pageSize, setPageSize, totalPages, paginated } = usePagination(filteredCameras, 10)
+
+  const handleZoomRequest = (camera) => {
+    setZoomCamera(camera)
+  }
+
+  const handleCloseZoom = () => {
+    setZoomCamera(null)
+  }
+
+  useEffect(() => {
+    if (zoomCamera && !cameras.some(c => c.id === zoomCamera.id)) {
+      setZoomCamera(null)
+    }
+  }, [cameras, zoomCamera])
 
   if (loading) {
     return (
@@ -253,6 +264,7 @@ Esta ação não pode ser desfeita e a câmera será removida permanentemente do
             onEdit={openEditModal}
             onDelete={handleDelete}
             onToggle={toggleCameraActive}
+            onZoom={handleZoomRequest}
             isUpdating={updatingCameraId === camera.id}
             isDeleting={deletingCameraId === camera.id}
           />
@@ -388,6 +400,14 @@ Esta ação não pode ser desfeita e a câmera será removida permanentemente do
         onClose={() => setToast(prev => ({ ...prev, visible: false }))}
         duration={3500}
       />
+
+      {zoomCamera && (
+        <CameraZoomModal
+          isOpen={Boolean(zoomCamera)}
+          onClose={handleCloseZoom}
+          camera={zoomCamera}
+        />
+      )}
     </div>
   )
 }

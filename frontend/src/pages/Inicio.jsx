@@ -1,9 +1,57 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useAuth } from '../auth/AuthProvider'
-import { FiCamera, FiMonitor, FiShield, FiUser, FiClock, FiMapPin, FiCheckCircle, FiAlertCircle } from 'react-icons/fi'
+import { FiCamera, FiMonitor, FiShield, FiUser, FiClock, FiMapPin, FiCheckCircle, FiAlertCircle, FiMaximize2 } from 'react-icons/fi'
 import api from '../api/api'
 import '../styles/inicio.css'
 import { translateLabel } from '../utils/epiLabels'
+import { buildCameraWsUrl } from '../utils/cameraWs'
+import CameraZoomModal from '../components/CameraZoomModal'
+
+const LOCAL_STREAM_PREFIX = 'local:'
+
+const buildLocalStreamUrl = (index, deviceId) => {
+  if (typeof index !== 'number' || Number.isNaN(index)) {
+    return `${LOCAL_STREAM_PREFIX}0${deviceId ? `|${deviceId}` : ''}`
+  }
+  return `${LOCAL_STREAM_PREFIX}${index}${deviceId ? `|${deviceId}` : ''}`
+}
+
+const parseLocalStreamUrl = (streamUrl) => {
+  if (!streamUrl || typeof streamUrl !== 'string') {
+    return null
+  }
+
+  if (streamUrl.startsWith(LOCAL_STREAM_PREFIX)) {
+    const remainder = streamUrl.slice(LOCAL_STREAM_PREFIX.length)
+    const [indexPart, devicePart] = remainder.split('|')
+    const index = Number.parseInt(indexPart, 10)
+    return {
+      type: 'local',
+      index: Number.isNaN(index) ? 0 : index,
+      deviceId: devicePart || null
+    }
+  }
+
+  if (streamUrl.startsWith('device:')) {
+    return {
+      type: 'legacy-device',
+      index: 0,
+      deviceId: streamUrl.slice('device:'.length) || null
+    }
+  }
+
+  if (/^-?\d+$/.test(streamUrl)) {
+    return {
+      type: 'legacy-index',
+      index: Number.parseInt(streamUrl, 10),
+      deviceId: null
+    }
+  }
+
+  return null
+}
+
+const isLocalStream = (streamUrl) => Boolean(parseLocalStreamUrl(streamUrl))
 
 export default function Inicio(){
   const { user } = useAuth()
@@ -20,7 +68,31 @@ export default function Inicio(){
   })
 
   const videoRef = useRef(null)
+  const wsRef = useRef(null)
+  const lastFrameUpdateRef = useRef(0)
   const [cameraStream, setCameraStream] = useState(null)
+  const [inferenceData, setInferenceData] = useState({
+    frame: null,
+    detections: [],
+    detectionCount: 0,
+    connected: false,
+    error: null,
+    lastDetectionAt: null
+  })
+  const [isZoomOpen, setZoomOpen] = useState(false)
+
+  const activeCameraCount = useMemo(() => cameras.filter(c => c.is_active).length, [cameras])
+
+  const lastDetectionLabel = useMemo(() => {
+    const timestamp = inferenceData.lastDetectionAt
+    if (!timestamp) return '—'
+    const dateObj = timestamp instanceof Date ? timestamp : new Date(timestamp)
+    if (Number.isNaN(dateObj.getTime())) return '—'
+    return dateObj.toLocaleTimeString('pt-BR', {
+      hour: '2-digit',
+      minute: '2-digit'
+    })
+  }, [inferenceData.lastDetectionAt])
 
   // Debug do usuário
   console.log('👤 Dados do usuário:', user)
@@ -43,6 +115,10 @@ export default function Inicio(){
     }
   }, [user])
 
+  useEffect(() => {
+    setZoomOpen(false)
+  }, [selectedCamera?.id])
+
   // Gerenciar stream da câmera selecionada
   useEffect(() => {
     if (!selectedCamera) {
@@ -53,20 +129,40 @@ export default function Inicio(){
       return
     }
 
-    if (selectedCamera.stream_url.startsWith('device:')) {
-      const deviceId = selectedCamera.stream_url.substring(7) // remove 'device:'
-      navigator.mediaDevices.getUserMedia({
-        video: { 
-          deviceId: { ideal: deviceId },
-          width: { ideal: 640 },
-          height: { ideal: 480 }
-        }
-      }).then(stream => {
+    if (cameraStream) {
+      cameraStream.getTracks().forEach(track => track.stop())
+      setCameraStream(null)
+    }
+
+    const localInfo = parseLocalStreamUrl(selectedCamera.stream_url)
+
+    if (localInfo) {
+      const constraints = localInfo.deviceId
+        ? {
+            video: {
+              deviceId: { exact: localInfo.deviceId },
+              width: { ideal: 640 },
+              height: { ideal: 480 }
+            }
+          }
+        : {
+            video: {
+              width: { ideal: 640 },
+              height: { ideal: 480 }
+            }
+          }
+
+      navigator.mediaDevices.getUserMedia(constraints).then(stream => {
         setCameraStream(stream)
       }).catch(err => {
-        console.error('Erro ao acessar câmera:', err)
+        console.error('Erro ao acessar câmera local:', err)
         setCameraStream(null)
       })
+    } else {
+      if (cameraStream) {
+        cameraStream.getTracks().forEach(track => track.stop())
+      }
+      setCameraStream(null)
     }
   }, [selectedCamera])
 
@@ -85,6 +181,128 @@ export default function Inicio(){
       }
     }
   }, [cameraStream])
+
+  useEffect(() => {
+    if (!selectedCamera) {
+      if (wsRef.current) {
+        wsRef.current.close()
+        wsRef.current = null
+      }
+      setInferenceData(prev => ({
+        ...prev,
+        frame: null,
+        detections: [],
+        detectionCount: 0,
+        connected: false,
+        error: null,
+        lastDetectionAt: null
+      }))
+      return
+    }
+
+    const wsUrl = buildCameraWsUrl(selectedCamera.id)
+    let ws
+
+    try {
+      ws = new WebSocket(wsUrl)
+      wsRef.current = ws
+    } catch (error) {
+      console.error('Erro ao conectar ao WebSocket da câmera:', error)
+      setInferenceData(prev => ({
+        ...prev,
+        connected: false,
+        error: 'Não foi possível iniciar o processamento de IA.'
+      }))
+      return
+    }
+
+    lastFrameUpdateRef.current = 0
+
+    setInferenceData(prev => ({
+      ...prev,
+      frame: null,
+      detections: [],
+      detectionCount: 0,
+      connected: false,
+      error: null
+    }))
+
+    ws.onopen = () => {
+      setInferenceData(prev => ({
+        ...prev,
+        connected: true,
+        error: null
+      }))
+    }
+
+    ws.onerror = () => {
+      setInferenceData(prev => ({
+        ...prev,
+        connected: false,
+        error: 'Falha na conexão com o processamento de IA.'
+      }))
+    }
+
+    ws.onmessage = (event) => {
+      try {
+        const payload = JSON.parse(event.data)
+        if (payload?.error) {
+          setInferenceData(prev => ({
+            ...prev,
+            frame: null,
+            error: payload.error,
+            connected: false,
+            detections: [],
+            detectionCount: 0
+          }))
+          return
+        }
+
+        const detectionCount = typeof payload.detection_count === 'number'
+          ? payload.detection_count
+          : Array.isArray(payload.detections) ? payload.detections.length : 0
+
+        const now = Date.now()
+        const shouldUpdateFrame = typeof payload.frame === 'string' && payload.frame.length > 0
+          && now - lastFrameUpdateRef.current > 120
+
+        setInferenceData(prev => ({
+          ...prev,
+          frame: shouldUpdateFrame ? payload.frame : prev.frame,
+          detections: Array.isArray(payload.detections) ? payload.detections : [],
+          detectionCount,
+          connected: true,
+          error: null,
+          lastDetectionAt: detectionCount > 0 ? new Date() : prev.lastDetectionAt
+        }))
+
+        if (shouldUpdateFrame) {
+          lastFrameUpdateRef.current = now
+        }
+      } catch (error) {
+        console.error('Erro ao processar mensagem do WebSocket:', error)
+      }
+    }
+
+    ws.onclose = () => {
+      setInferenceData(prev => ({
+        ...prev,
+        connected: false
+      }))
+      if (wsRef.current === ws) {
+        wsRef.current = null
+      }
+    }
+
+    return () => {
+      if (wsRef.current === ws) {
+        wsRef.current.close()
+        wsRef.current = null
+      } else {
+        ws.close()
+      }
+    }
+  }, [selectedCamera?.id])
 
   // Detectar câmeras disponíveis no dispositivo
   const detectAvailableCameras = async () => {
@@ -161,10 +379,11 @@ export default function Inicio(){
   // Registrar câmera no backend
   const registerCamera = async (detectedCamera, index) => {
     try {
+      const streamUrl = buildLocalStreamUrl(index, detectedCamera.deviceId)
       const cameraData = {
         name: detectedCamera.label || `Webcam ${index + 1}`,
         location: 'Local',
-        stream_url: `device:${detectedCamera.deviceId}`,
+        stream_url: streamUrl,
         department_id: null,
         selected_labels: ['person', 'helmet', 'safety-vest', 'gloves'],
         is_active: true
@@ -195,11 +414,50 @@ export default function Inicio(){
 
       // Primeiro, carregar câmeras existentes
       const existingResponse = await api.get('/cameras/')
-      const existingCameras = existingResponse.data
+      let existingCameras = existingResponse.data
       console.log(`📊 ${existingCameras.length} câmeras já registradas`)
 
       // Detectar câmeras disponíveis
       const availableCameras = await detectAvailableCameras()
+
+      // Mapear índices de dispositivos detectados para normalizar streams legados
+      const deviceIndexMap = new Map()
+      availableCameras.forEach((device, idx) => {
+        if (device.deviceId) {
+          deviceIndexMap.set(device.deviceId, idx)
+        }
+      })
+
+      const legacyUpdates = await Promise.all(
+        existingCameras
+          .filter(camera => typeof camera.stream_url === 'string' && camera.stream_url.startsWith('device:'))
+          .map(async camera => {
+            const legacyDeviceId = camera.stream_url.slice('device:'.length)
+            if (!deviceIndexMap.has(legacyDeviceId)) {
+              return null
+            }
+            const targetIndex = deviceIndexMap.get(legacyDeviceId)
+            const normalizedStream = buildLocalStreamUrl(targetIndex, legacyDeviceId)
+            if (normalizedStream === camera.stream_url) {
+              return null
+            }
+            try {
+              await api.put(`/cameras/${camera.id}`, { stream_url: normalizedStream })
+              console.log(`🔄 Stream da câmera ${camera.id} normalizado para ${normalizedStream}`)
+              camera.stream_url = normalizedStream
+              return camera.id
+            } catch (updateError) {
+              console.error(`❌ Falha ao normalizar stream da câmera ${camera.id}`, updateError)
+              return null
+            }
+          })
+      )
+
+      if (legacyUpdates.some(Boolean)) {
+        console.log('♻️ Atualização de streams legados concluída, recarregando lista de câmeras...')
+        const refreshed = await api.get('/cameras/')
+        existingCameras = refreshed.data
+      }
       
       if (availableCameras.length === 0) {
         console.log('📷 Nenhuma câmera disponível detectada')
@@ -216,11 +474,12 @@ export default function Inicio(){
       const newCameras = []
       for (let i = 0; i < availableCameras.length; i++) {
         const camera = availableCameras[i]
-        const streamUrl = `device:${camera.deviceId}`
+        const streamUrl = buildLocalStreamUrl(i, camera.deviceId)
+        const legacyStreamUrl = `device:${camera.deviceId}`
         
         // Verificar se já existe uma câmera com este stream_url
         const alreadyExists = existingCameras.some(existing => 
-          existing.stream_url === streamUrl
+          existing.stream_url === streamUrl || existing.stream_url === legacyStreamUrl
         )
         
         if (!alreadyExists) {
@@ -324,6 +583,10 @@ export default function Inicio(){
     return 'Boa noite'
   }
 
+  const hasProcessedFrame = Boolean(inferenceData.frame && inferenceData.connected)
+  const currentDetections = Array.isArray(inferenceData.detections) ? inferenceData.detections : []
+  const detectionCountLabel = `${inferenceData.detectionCount} ${inferenceData.detectionCount === 1 ? 'detecção' : 'detecções'}`
+
   return (
     <div className="inicio-root">
       <div className="welcome-section">
@@ -424,12 +687,18 @@ export default function Inicio(){
           </div>
         ) : (
           <div className="cameras-grid">
-            <div className="cameras-list">
-              <h3>Lista de Câmeras</h3>
-              <div className="cameras-list-container">
+            <section className="camera-panel camera-list-panel">
+              <div className="panel-header">
+                <div>
+                  <h3>Lista de Câmeras</h3>
+                  <p>Gerencie e selecione uma fonte de vídeo</p>
+                </div>
+              </div>
+              <div className="camera-list-scroll">
                 {cameras.map(camera => (
-                  <div 
-                    key={camera.id} 
+                  <button
+                    key={camera.id}
+                    type="button"
                     className={`camera-item ${selectedCamera?.id === camera.id ? 'selected' : ''} ${camera.is_active ? 'active' : 'inactive'}`}
                     onClick={() => setSelectedCamera(camera)}
                   >
@@ -447,80 +716,228 @@ export default function Inicio(){
                         {camera.is_active ? 'Ativa' : 'Inativa'}
                       </div>
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
-            </div>
+            </section>
 
-            <div className="camera-viewer">
-              {selectedCamera ? (
-                <div className="camera-display">
-                  <div className="camera-header">
-                    <h3>{selectedCamera.name}</h3>
-                    <span className={`status-badge ${selectedCamera.is_active ? 'active' : 'inactive'}`}>
-                      {selectedCamera.is_active ? 'Ao Vivo' : 'Offline'}
-                    </span>
-                  </div>
-                  
-                  <div className="camera-content">
-                    <div className="camera-stream-container">
-                      {selectedCamera.is_active ? (
-                        <div className="camera-stream">
-                          {cameraStream ? (
-                            <video 
-                              ref={videoRef}
-                              autoPlay 
-                              muted 
-                              className="stream-video"
-                            />
-                          ) : (
-                            <div className="stream-error">
-                              <FiCamera size={48} />
-                              <p>Erro ao acessar câmera</p>
-                              <small>Verifique as permissões e tente novamente</small>
-                            </div>
-                          )}
+            <section className="camera-panel camera-viewer-panel">
+              <div className="panel-header">
+                <div>
+                  <h3>{selectedCamera ? selectedCamera.name : 'Selecione uma câmera'}</h3>
+                  <p>{selectedCamera ? 'Visualização em tempo real' : 'Escolha uma câmera ao lado para iniciar'}</p>
+                </div>
+                {selectedCamera && (
+                  <span className={`status-badge ${selectedCamera.is_active ? 'active' : 'inactive'}`}>
+                    {selectedCamera.is_active ? 'Ao vivo' : 'Offline'}
+                  </span>
+                )}
+              </div>
+
+              <div className="viewer-surface">
+                {selectedCamera ? (
+                  selectedCamera.is_active ? (
+                    <div className="viewer-stream">
+                      {hasProcessedFrame ? (
+                        <img
+                          src={`data:image/jpeg;base64,${inferenceData.frame}`}
+                          alt={`Stream processado da câmera ${selectedCamera.name}`}
+                          className="stream-processed"
+                        />
+                      ) : cameraStream ? (
+                        <video
+                          ref={videoRef}
+                          autoPlay
+                          playsInline
+                          muted
+                          className="stream-video"
+                        />
+                      ) : inferenceData.error ? (
+                        <div className="stream-error">
+                          <FiAlertCircle size={48} />
+                          <p>{inferenceData.error}</p>
+                          <small>Revise os filtros configurados ou tente recarregar a página.</small>
                         </div>
                       ) : (
-                        <div className="camera-offline">
-                          <FiCamera size={48} />
-                          <h4>Câmera Offline</h4>
-                          <p>Esta câmera está temporariamente indisponível</p>
+                        <div className="camera-processing">
+                          <div className="loading-spinner"></div>
+                          <p>Conectando ao processamento de IA...</p>
+                          <small>Isso pode levar alguns segundos.</small>
                         </div>
                       )}
+                      {hasProcessedFrame && (
+                        <div className="viewer-overlay">
+                          <span className="viewer-chip">{detectionCountLabel}</span>
+                        </div>
+                      )}
+                      <div className="viewer-actions">
+                        <button
+                          type="button"
+                          className="viewer-action viewer-action--zoom"
+                          onClick={() => setZoomOpen(true)}
+                          aria-label="Ampliar câmera"
+                        >
+                          <FiMaximize2 size={16} />
+                          <span>Ver em zoom</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="camera-offline">
+                      <FiCamera size={48} />
+                      <h4>Câmera Offline</h4>
+                      <p>Esta câmera está temporariamente indisponível</p>
+                    </div>
+                  )
+                ) : (
+                  <div className="viewer-placeholder">
+                    <FiMonitor size={64} />
+                    <h4>Nenhuma câmera selecionada</h4>
+                    <p>Escolha uma câmera na lista para começar a transmissão.</p>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <section className="camera-panel camera-info-panel">
+              <div className="panel-header">
+                <div>
+                  <h3>Informações da Câmera</h3>
+                  <p>Dados operacionais e status do dispositivo</p>
+                </div>
+              </div>
+
+              <div className="info-body">
+                <div className="info-chip-row">
+                  <span className={`info-chip ${inferenceData.connected ? 'info-chip--success' : 'info-chip--processing'}`}>
+                    {inferenceData.connected ? 'IA conectada' : 'Conectando IA'}
+                  </span>
+                  {inferenceData.connected && (
+                    <span className="info-chip info-chip--indigo">
+                      {detectionCountLabel}
+                    </span>
+                  )}
+                  {inferenceData.error && (
+                    <span className="info-chip info-chip--warning">
+                      <FiAlertCircle size={14} /> {inferenceData.error}
+                    </span>
+                  )}
+                  <span className="info-chip info-chip--primary">
+                    {activeCameraCount} de {cameras.length} ativas
+                  </span>
+                  {detectionStatus.permissionRequested && (
+                    <span className="info-chip info-chip--indigo">
+                      <span className="chip-spinner loading-spinner-small" aria-hidden="true"></span>
+                      Aguardando permissão
+                    </span>
+                  )}
+                  {detectionStatus.isDetecting && !detectionStatus.permissionRequested && (
+                    <span className="info-chip info-chip--processing">
+                      <span className="chip-spinner loading-spinner-small" aria-hidden="true"></span>
+                      Detectando câmeras
+                    </span>
+                  )}
+                  {detectionStatus.newCamerasFound > 0 && !detectionStatus.isDetecting && (
+                    <span className="info-chip info-chip--success">
+                      <FiCheckCircle size={14} /> {detectionStatus.newCamerasFound} nova(s)
+                    </span>
+                  )}
+                  {detectionStatus.permissionDenied && (
+                    <span className="info-chip info-chip--warning">
+                      <FiAlertCircle size={14} /> Permissão negada
+                    </span>
+                  )}
+                </div>
+
+                {selectedCamera ? (
+                  <>
+                    <div className="info-grid">
+                      <div className="info-item">
+                        <span className="info-label">Status</span>
+                        <span className={`info-value status ${selectedCamera.is_active ? 'active' : 'inactive'}`}>
+                          {selectedCamera.is_active ? 'Ativa' : 'Inativa'}
+                        </span>
+                      </div>
+                      <div className="info-item">
+                        <span className="info-label">Localização</span>
+                        <span className="info-value">{selectedCamera.location || '—'}</span>
+                      </div>
+                      <div className="info-item">
+                        <span className="info-label">Departamento</span>
+                        <span className="info-value">{selectedCamera.department?.nome || 'Não atribuído'}</span>
+                      </div>
+                      <div className="info-item">
+                        <span className="info-label">Última detecção</span>
+                        <span className="info-value">{lastDetectionLabel}</span>
+                      </div>
+                      <div className="info-item">
+                        <span className="info-label">Detecções atuais</span>
+                        <span className="info-value">{inferenceData.connected ? detectionCountLabel : '—'}</span>
+                      </div>
                     </div>
 
-                    <div className="camera-details">
-                      <div className="detail-item">
-                        <strong>Localização:</strong> {selectedCamera.location}
-                      </div>
-                      <div className="detail-item">
-                        <strong>Departamento:</strong> {selectedCamera.department?.nome || 'Não atribuído'}
-                      </div>
-                      <div className="detail-item">
-                        <strong>EPIs Monitorados:</strong> 
-                        <div className="epi-tags">
-                          {selectedCamera.selected_labels?.length > 0 ? (
-                            selectedCamera.selected_labels.map(label => (
-                              <span key={label} className="epi-tag">{translateLabel(label)}</span>
-                            ))
-                          ) : (
-                            <span className="no-epi">Nenhum EPI configurado</span>
-                          )}
-                        </div>
+                    <div className="info-epilist">
+                      <span className="info-label">EPIs Monitorados</span>
+                      <div className="epi-tags">
+                        {selectedCamera.selected_labels?.length ? (
+                          selectedCamera.selected_labels.map(label => (
+                            <span key={label} className="epi-tag">{translateLabel(label)}</span>
+                          ))
+                        ) : (
+                          <span className="no-epi">Nenhum EPI configurado</span>
+                        )}
                       </div>
                     </div>
+
+                    <div className="info-detections">
+                      <span className="info-label">Objetos detectados agora</span>
+                      {currentDetections.length ? (
+                        <div className="detection-tag-list">
+                          {currentDetections.map((det, index) => {
+                            const label = det.class || det.label || det.name || det
+                            const confidence = typeof det.confidence === 'number' ? Math.round(det.confidence * 100) : null
+                            return (
+                              <span key={`${label}-${index}`} className="detection-tag">
+                                {translateLabel(label)}
+                                {confidence !== null && (
+                                  <span className="detection-confidence">{confidence}%</span>
+                                )}
+                              </span>
+                            )
+                          })}
+                        </div>
+                      ) : (
+                        <span className="no-epi">Nenhum item detectado neste instante</span>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="info-placeholder">
+                    <FiMonitor size={48} />
+                    <h4>Selecione uma câmera</h4>
+                    <p>Escolha um dispositivo na lista para exibir detalhes operacionais.</p>
                   </div>
-                </div>
-              ) : (
-                <div className="no-camera-selected">
-                  <FiMonitor size={64} />
-                  <h3>Selecione uma câmera</h3>
-                  <p>Clique em uma câmera da lista para visualizá-la</p>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            </section>
           </div>
+        )}
+        {selectedCamera && (
+          <CameraZoomModal
+            isOpen={isZoomOpen}
+            onClose={() => setZoomOpen(false)}
+            camera={selectedCamera}
+            autoConnect={false}
+            existingData={{
+              frame: inferenceData.frame,
+              detections: currentDetections,
+              detectionCount: inferenceData.detectionCount,
+              lastDetectionAt: inferenceData.lastDetectionAt,
+              connected: inferenceData.connected,
+              error: inferenceData.error
+            }}
+            stream={cameraStream}
+          />
         )}
       </div>
     </div>

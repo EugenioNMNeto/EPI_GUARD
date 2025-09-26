@@ -1,14 +1,22 @@
 import React from 'react'
-import { FiEdit, FiTrash2, FiCheckCircle, FiAlertCircle } from 'react-icons/fi'
+import { FiEdit, FiTrash2, FiCheckCircle, FiAlertCircle, FiMaximize2 } from 'react-icons/fi'
 import ToggleSwitch from './ToggleSwitch'
 import { translateLabel } from '../utils/epiLabels'
 
-export default function CameraCard({ camera, onEdit, onDelete, onToggle, isUpdating, isDeleting }) {
+export default function CameraCard({ camera, onEdit, onDelete, onToggle, onZoom, isUpdating, isDeleting }) {
   return (
     <div className="camera-card">
       <div className="camera-header">
         <h3>{camera.name}</h3>
         <div className="camera-actions">
+          <button
+            className="btn-secondary"
+            onClick={() => onZoom?.(camera)}
+            title="Ver em zoom"
+            disabled={isUpdating || isDeleting}
+          >
+            <FiMaximize2 size={14} />
+          </button>
           <button
             className="btn-secondary"
             onClick={() => onEdit(camera)}

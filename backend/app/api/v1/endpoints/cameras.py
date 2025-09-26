@@ -1,10 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session, joinedload
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from pydantic import BaseModel, ConfigDict
 from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+import os
 import asyncio
 import base64
+import time
+import atexit
 
 from app.db.session import get_db
 from app.db.base import Camera, User
@@ -15,6 +19,34 @@ router = APIRouter()
 # --- Lazy singletons para evitar custo no import ---
 _yolo_model = None
 _available_classes = None
+
+
+# Thread pool global para processar frames em paralelo sem travar o event loop
+MAX_INFERENCE_WORKERS = max(1, int(os.getenv("CAMERA_INFERENCE_WORKERS", os.cpu_count() or 4)))
+INFERENCE_EXECUTOR = ThreadPoolExecutor(max_workers=MAX_INFERENCE_WORKERS)
+atexit.register(lambda: INFERENCE_EXECUTOR.shutdown(wait=False))
+
+
+def capture_and_process_frame(cap, cv2, model, selected_class_ids, available_classes):
+    success, frame = cap.read()
+    if not success or frame is None:
+        return False, None, []
+
+    annotated_frame, detections = run_yolo_inference(
+        model,
+        frame,
+        selected_class_ids,
+        available_classes
+    )
+
+    ok, buffer = cv2.imencode(".jpg", annotated_frame)
+    if not ok:
+        ok, buffer = cv2.imencode(".jpg", frame)
+    if not ok or buffer is None:
+        raise RuntimeError("Falha ao codificar frame da câmera para JPEG")
+
+    frame_base64 = base64.b64encode(buffer).decode("utf-8")
+    return True, frame_base64, detections
 
 
 def get_model():
@@ -33,21 +65,154 @@ def import_cv2():
     return cv2
 
 
+def run_yolo_inference(model, frame, selected_class_ids, available_classes) -> Tuple[object, list]:
+    """Executa a inferência do YOLO em outra thread para não bloquear o loop principal."""
+    detections = []
+    annotated_frame = frame
+
+    if model is None:
+        return annotated_frame, detections
+
+    try:
+        if selected_class_ids:
+            results = model(frame, conf=0.5, classes=selected_class_ids)
+        else:
+            results = model(frame, conf=0.5)
+
+        res0 = results[0]
+        annotated_frame = res0.plot()
+
+        boxes = getattr(res0, "boxes", None)
+        if boxes:
+            for box in boxes:
+                class_id = int(box.cls)
+                class_name = (
+                    available_classes[class_id]
+                    if 0 <= class_id < len(available_classes)
+                    else f"class_{class_id}"
+                )
+                detections.append({
+                    "class": class_name,
+                    "confidence": float(box.conf),
+                    "bbox": box.xyxy[0].tolist()
+                })
+    except Exception as exc:  # noqa: BLE001
+        print(f"[YOLO] Erro na inferência: {exc}")
+        annotated_frame = frame
+        detections = []
+
+    return annotated_frame, detections
+
+
 def get_available_classes() -> List[str]:
-    """Retorna a lista de classes do modelo (pode ser fixa ou lida do modelo)."""
+    """Retorna a lista de classes disponíveis diretamente do modelo."""
     global _available_classes
     if _available_classes is None:
-        # Mantém a lista fixa (igual à sua original)
-        _available_classes = [
-            "person", "ear", "ear-mufs", "face", "face-guard", "face-mask",
-            "foot", "tool", "glasses", "gloves", "helmet", "hands", "head",
-            "medical-suit", "shoes", "safety-suit", "safety-vest"
-        ]
-        # Ou para ler do modelo no futuro:
-        # names = getattr(get_model().model, "names", None) or getattr(get_model(), "names", None)
-        # _available_classes = list(names.values()) if isinstance(names, dict) else (names or [])
+        model = get_model()
+        names = (
+            getattr(getattr(model, "model", None), "names", None)
+            or getattr(model, "names", None)
+        )
+
+        if isinstance(names, dict):
+            _available_classes = [names[idx] for idx in sorted(names.keys())]
+        elif isinstance(names, (list, tuple)):
+            _available_classes = list(names)
+        else:
+            # Fallback para lista conhecida caso o modelo não exponha os nomes
+            _available_classes = [
+                "person", "ear", "ear-mufs", "face", "face-guard", "face-mask",
+                "foot", "tool", "glasses", "gloves", "helmet", "hands", "head",
+                "medical-suit", "shoes", "safety-suit", "safety-vest"
+            ]
+
         print(f"📋 Classes disponíveis: {_available_classes}")
+
     return _available_classes
+
+
+def map_labels_to_ids(labels: List[str], name_to_id: dict[str, int]) -> List[int]:
+    """Converte nomes de classes em IDs do modelo, emitindo log para labels desconhecidos."""
+    if not labels:
+        return []
+
+    matched: List[int] = []
+    missing: List[str] = []
+    for label in labels:
+        class_id = name_to_id.get(label)
+        if class_id is None:
+            missing.append(label)
+            continue
+        matched.append(class_id)
+
+    if missing:
+        print(f"[YOLO] Labels não reconhecidos pelo modelo: {missing}")
+
+    return matched
+
+
+def resolve_stream_source(stream_url_raw: Optional[str]):
+    """Normaliza a origem do stream, suportando câmeras locais com prefixos personalizados."""
+    metadata: dict[str, Optional[str]] = {}
+
+    if not stream_url_raw:
+        return None, metadata
+
+    normalized = stream_url_raw.strip()
+
+    if normalized.startswith("local:"):
+        metadata["type"] = "local"
+        remainder = normalized.split(":", 1)[1]
+        index_part, device_part = (remainder.split("|", 1) + [None])[:2]
+        try:
+            index_value = int(index_part)
+        except (TypeError, ValueError):
+            index_value = 0
+        metadata["device_id"] = device_part
+        return index_value, metadata
+
+    if normalized.startswith("device:"):
+        metadata["type"] = "legacy-device"
+        device_part = normalized.split(":", 1)[1] or None
+        metadata["device_id"] = device_part
+        digits = "".join(ch for ch in device_part or "" if ch.isdigit())
+        if digits:
+            try:
+                return int(digits), metadata
+            except ValueError:
+                pass
+        print("[YOLO] Prefixo device: detectado; usando webcam padrão (0).")
+        return 0, metadata
+
+    if normalized.isdigit():
+        metadata["type"] = "legacy-index"
+        return int(normalized), metadata
+
+    metadata["type"] = "network"
+    return normalized, metadata
+
+
+def open_video_capture(cv2, source):
+    """Abre o VideoCapture com heurísticas para diferentes tipos de fonte."""
+    if source is None:
+        return None
+
+    if isinstance(source, str):
+        lower = source.lower()
+        if lower.startswith("rtsp") or lower.startswith("http"):
+            cap = cv2.VideoCapture(source, cv2.CAP_FFMPEG)
+            if cap is not None and cap.isOpened():
+                return cap
+        return cv2.VideoCapture(source)
+
+    if isinstance(source, int):
+        # Preferir CAP_DSHOW no Windows para webcams locais
+        cap = cv2.VideoCapture(source, cv2.CAP_DSHOW)
+        if cap is not None and cap.isOpened():
+            return cap
+        return cv2.VideoCapture(source)
+
+    return cv2.VideoCapture(source)
 
 
 # ---------- Schemas ----------
@@ -113,85 +278,108 @@ async def websocket_endpoint(websocket: WebSocket, camera_id: int):
             await websocket.close(code=1008, reason="Camera not found")
             return
 
-        stream_url = camera.stream_url
-        selected_labels = camera.selected_labels or []
-
-        # Mapeia nomes -> IDs (ajuste conforme seu treino/modelo)
-        class_name_to_id = {
-            "person": 0, "ear": 1, "ear-mufs": 2, "face": 3, "face-guard": 4,
-            "face-mask": 5, "foot": 6, "tool": 7, "glasses": 8, "gloves": 9,
-            "helmet": 10, "hands": 11, "head": 12, "medical-suit": 13,
-            "shoes": 14, "safety-suit": 15, "safety-vest": 16
-        }
-
-        selected_class_ids = (
-            [class_name_to_id[lbl] for lbl in selected_labels if lbl in class_name_to_id]
-            if selected_labels else None
-        )
+        stream_url_raw = camera.stream_url
+        selected_labels = list(camera.selected_labels or [])
     finally:
         db.close()
 
-    # Webcam local caso venha "0"
-    if stream_url == "0":
-        stream_url = 0
+    # Normaliza a origem do stream para suportar webcams locais e URLs remotas
+    stream_source, _stream_metadata = resolve_stream_source(stream_url_raw)
 
     # Lazy imports e objetos
     cv2 = import_cv2()
     model = get_model()
     available_classes = get_available_classes()
+    class_name_to_id = {name: idx for idx, name in enumerate(available_classes)}
 
-    cap = cv2.VideoCapture(stream_url)
+    selected_class_ids_list = map_labels_to_ids(selected_labels, class_name_to_id)
+    selected_class_ids = selected_class_ids_list if selected_class_ids_list else None
+
+    cap = open_video_capture(cv2, stream_source)
+    if cap is None or not cap.isOpened():
+        await websocket.send_json({
+            "camera_id": camera_id,
+            "frame": None,
+            "detections": [],
+            "detection_count": 0,
+            "selected_labels": selected_labels,
+            "error": "Falha ao abrir o stream da câmera. Verifique a conexão."
+        })
+        return
+    loop = asyncio.get_running_loop()
+    CONFIG_REFRESH_SECONDS = 3
+    next_config_refresh = time.time() + CONFIG_REFRESH_SECONDS
+    consecutive_read_failures = 0
 
     try:
         while True:
-            success, frame = cap.read()
-            if not success:
-                break
+            # Verifica se houve atualização recente na configuração da câmera
+            now = time.time()
+            if now >= next_config_refresh:
+                with SessionLocal() as refresh_db:
+                    updated_camera = refresh_db.query(Camera).filter(Camera.id == camera_id).first()
+                    if not updated_camera:
+                        await websocket.close(code=1008, reason="Camera not found")
+                        break
 
-            detections = []
-            annotated_frame = frame
-
-            if model is not None:
-                try:
-                    if selected_class_ids:
-                        results = model(frame, conf=0.5, classes=selected_class_ids)
-                    else:
-                        results = model(frame, conf=0.5)
-
-                    res0 = results[0]
-                    annotated_frame = res0.plot()
-
-                    if getattr(res0, "boxes", None):
-                        for box in res0.boxes:
-                            class_id = int(box.cls)
-                            class_name = (
-                                available_classes[class_id]
-                                if 0 <= class_id < len(available_classes)
-                                else f"class_{class_id}"
-                            )
-                            detections.append({
-                                "class": class_name,
-                                "confidence": float(box.conf),
-                                "bbox": box.xyxy[0].tolist()
+                    if updated_camera.stream_url != stream_url_raw:
+                        stream_url_raw = updated_camera.stream_url
+                        stream_source, _stream_metadata = resolve_stream_source(stream_url_raw)
+                        cap.release()
+                        cap = open_video_capture(cv2, stream_source)
+                        if cap is None or not cap.isOpened():
+                            await websocket.send_json({
+                                "camera_id": camera_id,
+                                "frame": None,
+                                "detections": [],
+                                "detection_count": 0,
+                                "selected_labels": selected_labels,
+                                "error": "Não foi possível atualizar o stream da câmera."
                             })
-                except Exception as e:
-                    # Se algo der ruim na inferência, loga e segue com frame “cru”
-                    print(f"[YOLO] Erro na inferência: {e}")
+                            break
+                        print(f"[YOLO] Stream da câmera {camera_id} atualizado para: {stream_url_raw}")
 
-            # Frame -> base64
-            ok, buffer = cv2.imencode(".jpg", annotated_frame)
-            if not ok:
-                # fallback se a codificação falhar
-                ok, buffer = cv2.imencode(".jpg", frame)
+                    if (updated_camera.selected_labels or []) != selected_labels:
+                        selected_labels = list(updated_camera.selected_labels or [])
+                        selected_class_ids_list = map_labels_to_ids(selected_labels, class_name_to_id)
+                        selected_class_ids = selected_class_ids_list if selected_class_ids_list else None
+                        print(f"[YOLO] Filtros da câmera {camera_id} atualizados: {selected_labels}")
 
-            frame_base64 = base64.b64encode(buffer).decode("utf-8")
+                next_config_refresh = now + CONFIG_REFRESH_SECONDS
+
+            success, frame_base64, detections = await loop.run_in_executor(
+                INFERENCE_EXECUTOR,
+                capture_and_process_frame,
+                cap,
+                cv2,
+                model,
+                selected_class_ids,
+                available_classes
+            )
+            if not success:
+                consecutive_read_failures += 1
+                if consecutive_read_failures > 5:
+                    await websocket.send_json({
+                        "camera_id": camera_id,
+                        "frame": None,
+                        "detections": [],
+                        "detection_count": 0,
+                        "selected_labels": selected_labels,
+                        "error": "Stream da câmera temporariamente indisponível."
+                    })
+                    break
+                await asyncio.sleep(0.1)
+                continue
+
+            consecutive_read_failures = 0
 
             await websocket.send_json({
                 "camera_id": camera_id,
                 "frame": frame_base64,
                 "detections": detections,
                 "detection_count": len(detections),
-                "selected_labels": selected_labels
+                "selected_labels": selected_labels,
+                "error": None
             })
 
             await asyncio.sleep(0.03)
@@ -200,6 +388,17 @@ async def websocket_endpoint(websocket: WebSocket, camera_id: int):
         manager.disconnect(websocket)
     except Exception as e:
         print(f"[WS] Error processing camera stream: {e}")
+        try:
+            await websocket.send_json({
+                "camera_id": camera_id,
+                "frame": None,
+                "detections": [],
+                "detection_count": 0,
+                "selected_labels": selected_labels,
+                "error": "Erro interno ao processar o stream da câmera."
+            })
+        except Exception:
+            pass
     finally:
         try:
             cap.release()
