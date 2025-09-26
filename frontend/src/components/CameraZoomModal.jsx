@@ -49,7 +49,7 @@ export default function CameraZoomModal({
 
   useEffect(() => {
     if (!isOpen) return undefined
-    if (!autoConnect || !camera?.id) return undefined
+    if (!autoConnect || !camera?.id || shouldUseExisting) return undefined
 
     try {
       const wsUrl = buildCameraWsUrl(camera.id)
@@ -98,7 +98,7 @@ export default function CameraZoomModal({
     }
 
     return undefined
-  }, [autoConnect, camera?.id, isOpen])
+  }, [autoConnect, camera?.id, isOpen, shouldUseExisting])
 
   useEffect(() => {
     if (!videoRef.current || !stream || !isOpen) return

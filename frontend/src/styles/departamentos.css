@@ -471,18 +471,29 @@
 /* Toggle Switch Styles */
 .toggle-switch {
   position: relative;
-  width: 44px;
+  display: inline-block;
+  width: 48px;
   height: 24px;
-  background: var(--color-border);
-  border-radius: 12px;
-  cursor: pointer;
-  transition: all 0.3s ease;
+  background: none;
   border: none;
+  cursor: pointer;
+  outline: none;
+  padding: 0;
 }
 
-.toggle-switch.active {
-  background: linear-gradient(135deg, #2563eb, #1d4ed8);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+.toggle-track {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(239, 68, 68, 0.8);
+  border-radius: 12px;
+  display: block;
+}
+
+.toggle-switch.on .toggle-track {
+  background: var(--color-accent);
 }
 
 .toggle-knob {
@@ -491,15 +502,38 @@
   left: 2px;
   width: 20px;
   height: 20px;
-  background: white;
+  background: #ffffff;
   border-radius: 50%;
-  transition: all 0.3s ease;
+  display: block;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(0, 0, 0, 0.1);
 }
 
-.toggle-switch.active .toggle-knob {
-  left: 22px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+.toggle-switch.on .toggle-knob {
+  left: 24px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+/* Tamanhos diferentes */
+.toggle-switch.toggle-md {
+  width: 48px;
+  height: 24px;
+}
+
+.toggle-switch.toggle-md .toggle-knob {
+  width: 20px;
+  height: 20px;
+  top: 2px;
+}
+
+.toggle-switch.toggle-md.on .toggle-knob {
+  left: 24px;
+}
+
+/* Estados de foco */
+.toggle-switch:focus {
+  outline: 2px solid var(--color-accent, #2563eb);
+  outline-offset: 2px;
 }
 
 /* User selection list */
@@ -758,25 +792,66 @@
 }
 
 /* Status Toggle Button */
-/* Refatorado: toggle compacto consistente com outros */
-.status-toggle { position: relative; display: inline-flex; align-items: center; width: 46px; height: 26px; border-radius: 20px; border:1px solid var(--color-border); background: linear-gradient(135deg,#dc2626,#b91c1c); padding:3px; cursor:pointer; transition: background 0.35s var(--ease, cubic-bezier(.4,0,.2,1)), border-color 0.25s ease; }
-.status-toggle.inactive { background: linear-gradient(135deg,#dc2626,#b91c1c); }
-.status-toggle.active { background: linear-gradient(135deg,#10b981,#059669); border-color: rgba(16,185,129,0.4); }
-.status-toggle .toggle-slider { width: 18px; height: 18px; background:#fff; border-radius:50%; box-shadow:0 1px 2px rgba(0,0,0,0.25); transform: translateX(0); transition: transform 0.35s var(--ease, cubic-bezier(.4,0,.2,1)), background 0.25s ease; }
-.status-toggle.active .toggle-slider { transform: translateX(20px); }
-.status-toggle.loading { filter: brightness(.85); pointer-events:none; position:relative; }
-.status-toggle.loading::after { content:''; position:absolute; inset:0; border-radius:inherit; background: repeating-linear-gradient(45deg, rgba(255,255,255,0.18) 0 6px, transparent 6px 12px); animation: statusStripe 0.7s linear infinite; }
-.status-toggle:focus-visible { outline:2px solid var(--color-accent); outline-offset:2px; }
-.status-toggle:hover:not(.loading) { box-shadow:0 0 0 3px rgba(255,255,255,0.04); }
+.status-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 46px;
+  height: 24px;
+  border-radius: 12px;
+  border: none;
+  background: #dc2626;
+  padding: 2px;
+  cursor: pointer;
+  transition: background-color 0.3s ease;
+  box-sizing: border-box;
+}
 
-/* Suavização extra para mudança de cor e posição */
-tbody tr td .status-toggle { transition: background-color 0.35s ease, box-shadow 0.35s ease; }
-tbody tr td .status-toggle .toggle-slider { transition: transform 0.35s cubic-bezier(.4,.0,.2,1), width 0.2s ease; }
-tbody tr td .status-toggle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-/* Estado em atualização */
-.status-toggle.loading { pointer-events: none; filter: brightness(0.85); position: relative; }
-.status-toggle.loading::after { content: ''; position: absolute; inset:0; border-radius:inherit; background: repeating-linear-gradient(45deg, rgba(255,255,255,0.15) 0 6px, transparent 6px 12px); animation: statusStripe 0.8s linear infinite; mix-blend-mode: overlay; }
-@keyframes statusStripe { to { background-position: 40px 0; } }
+.status-toggle.active {
+  background: #10b981;
+}
+
+.status-toggle.inactive {
+  background: #dc2626;
+}
+
+.status-toggle .toggle-slider {
+  width: 20px;
+  height: 20px;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transform: translateX(0);
+  transition: transform 0.3s ease;
+  position: relative;
+}
+
+.status-toggle.active .toggle-slider {
+  transform: translateX(22px);
+}
+
+.status-toggle.loading {
+  pointer-events: none;
+  opacity: 0.7;
+}
+
+.status-toggle.loading .toggle-slider {
+  animation: togglePulse 1s ease-in-out infinite;
+}
+
+@keyframes togglePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.status-toggle:hover:not(.loading) {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.status-toggle:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
 
 /* User Selection Styles */
 .user-selection-list {

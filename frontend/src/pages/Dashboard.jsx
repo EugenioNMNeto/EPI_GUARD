@@ -276,8 +276,7 @@ export default function Dashboard() {
       <div className="dashboard-scroll">
         <header className="dashboard-header">
           <div>
-            <h1>Painel de Monitoramento</h1>
-            <p>KPIs em tempo real do desempenho da IA e conformidade de EPIs</p>
+            <h1>Dashboard</h1>
           </div>
           <div className="header-meta">
             <span>Atualizado há 30s</span>

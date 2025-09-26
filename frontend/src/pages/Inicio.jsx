@@ -64,7 +64,9 @@ export default function Inicio(){
     newCamerasFound: 0, 
     lastDetection: null,
     permissionRequested: false,
-    permissionDenied: false
+    permissionDenied: false,
+    deviceBusy: false,
+    timedOut: false
   })
 
   const videoRef = useRef(null)
@@ -129,6 +131,7 @@ export default function Inicio(){
       return
     }
 
+    // Stop existing stream before starting new one
     if (cameraStream) {
       cameraStream.getTracks().forEach(track => track.stop())
       setCameraStream(null)
@@ -136,7 +139,7 @@ export default function Inicio(){
 
     const localInfo = parseLocalStreamUrl(selectedCamera.stream_url)
 
-    if (localInfo) {
+    if (localInfo && !detectionStatus.deviceBusy) {
       const constraints = localInfo.deviceId
         ? {
             video: {
@@ -157,6 +160,17 @@ export default function Inicio(){
       }).catch(err => {
         console.error('Erro ao acessar câmera local:', err)
         setCameraStream(null)
+        if (err?.name === 'NotReadableError') {
+          setDetectionStatus(prev => ({
+            ...prev,
+            deviceBusy: true
+          }))
+          setInferenceData(prev => ({
+            ...prev,
+            connected: false,
+            error: 'Não foi possível acessar a webcam. Verifique se outro aplicativo está usando o dispositivo.'
+          }))
+        }
       })
     } else {
       if (cameraStream) {
@@ -164,7 +178,7 @@ export default function Inicio(){
       }
       setCameraStream(null)
     }
-  }, [selectedCamera])
+  }, [selectedCamera, detectionStatus.deviceBusy])
 
   // Atualizar video element com o stream
   useEffect(() => {
@@ -196,6 +210,23 @@ export default function Inicio(){
         connected: false,
         error: null,
         lastDetectionAt: null
+      }))
+      return
+    }
+
+    const parsedStream = parseLocalStreamUrl(selectedCamera.stream_url)
+    if (parsedStream && detectionStatus.deviceBusy) {
+      if (wsRef.current) {
+        wsRef.current.close()
+        wsRef.current = null
+      }
+      setInferenceData(prev => ({
+        ...prev,
+        frame: null,
+        detections: [],
+        detectionCount: 0,
+        connected: false,
+        error: 'Webcam em uso por outro aplicativo. Feche o outro programa e tente novamente.'
       }))
       return
     }
@@ -302,7 +333,7 @@ export default function Inicio(){
         ws.close()
       }
     }
-  }, [selectedCamera?.id])
+  }, [selectedCamera?.id, detectionStatus.deviceBusy])
 
   // Detectar câmeras disponíveis no dispositivo
   const detectAvailableCameras = async () => {
@@ -344,12 +375,13 @@ export default function Inicio(){
           setDetectionStatus(prev => ({ ...prev, permissionRequested: false }))
           
         } catch (permissionError) {
-          console.log('⚠️ Permissão de câmera negada pelo usuário')
+          console.log('⚠️ Permissão de câmera negada pelo usuário ou dispositivo indisponível', permissionError)
           
           setDetectionStatus(prev => ({ 
             ...prev, 
             permissionRequested: false, 
-            permissionDenied: true 
+            permissionDenied: permissionError?.name === 'NotAllowedError',
+            deviceBusy: permissionError?.name === 'NotReadableError'
           }))
           
           // Mesmo sem permissão, podemos registrar câmeras genéricas
@@ -372,6 +404,10 @@ export default function Inicio(){
       }))
     } catch (error) {
       console.error('❌ Erro ao detectar câmeras:', error)
+      setDetectionStatus(prev => ({
+        ...prev,
+        deviceBusy: error?.name === 'NotReadableError'
+      }))
       return []
     }
   }
@@ -408,7 +444,9 @@ export default function Inicio(){
       setDetectionStatus(prev => ({ 
         ...prev, 
         isDetecting: true, 
-        permissionDenied: false 
+        permissionDenied: false,
+        deviceBusy: false,
+        timedOut: false 
       }))
       console.log('🎬 Iniciando detecção e registro de câmeras...')
 
@@ -493,14 +531,19 @@ export default function Inicio(){
         }
       }
 
-      // Recarregar lista final
-      const finalResponse = await api.get('/cameras/')
-      setCameras(finalResponse.data)
+  // Recarregar lista final
+  const finalResponse = await api.get('/cameras/')
+  const filteredCameras = finalResponse.data || []
+  setCameras(filteredCameras)
       
       setDetectionStatus({
         isDetecting: false,
         newCamerasFound: newCameras.length,
-        lastDetection: new Date()
+        lastDetection: new Date(),
+        permissionRequested: false,
+        permissionDenied: false,
+        deviceBusy: false,
+        timedOut: false
       })
 
       if (newCameras.length > 0) {
@@ -512,20 +555,37 @@ export default function Inicio(){
         }, 5000)
       }
 
-      // Selecionar primeira câmera ativa
-      const activeCamera = finalResponse.data.find(camera => camera.is_active)
-      if (activeCamera) {
-        setSelectedCamera(activeCamera)
-        console.log('🎯 Câmera selecionada:', activeCamera.name)
-      }
+      // Garantir que a câmera selecionada pertença à lista disponível
+      setSelectedCamera(prev => {
+        const stillExists = prev ? filteredCameras.some(cam => cam.id === prev.id) : false
+        if (stillExists) {
+          return prev
+        }
+
+        const fallback = filteredCameras.find(camera => camera.is_active) || filteredCameras[0] || null
+        if (fallback) {
+          console.log('🎯 Câmera selecionada:', fallback.name)
+        }
+        return fallback
+      })
 
     } catch (error) {
       console.error('❌ Erro no processo de detecção:', error)
+      const timedOut = error?.code === 'ECONNABORTED'
       setDetectionStatus(prev => ({ 
         ...prev, 
         isDetecting: false, 
-        lastDetection: new Date() 
+        lastDetection: new Date(),
+        deviceBusy: false,
+        timedOut 
       }))
+      if (timedOut) {
+        setInferenceData(prev => ({
+          ...prev,
+          connected: false,
+          error: 'A solicitação demorou para responder. Verifique o servidor e tente novamente.'
+        }))
+      }
     } finally {
       setLoading(false)
     }
@@ -656,6 +716,18 @@ export default function Inicio(){
               <span className="detection-status warning">
                 <FiAlertCircle size={14} />
                 Permissão de câmera negada
+              </span>
+            )}
+            {detectionStatus.deviceBusy && !detectionStatus.permissionDenied && (
+              <span className="detection-status warning">
+                <FiAlertCircle size={14} />
+                Webcam em uso por outro aplicativo
+              </span>
+            )}
+            {detectionStatus.timedOut && (
+              <span className="detection-status warning">
+                <FiAlertCircle size={14} />
+                Conexão com o servidor expirou
               </span>
             )}
           </div>
@@ -845,6 +917,16 @@ export default function Inicio(){
                   {detectionStatus.permissionDenied && (
                     <span className="info-chip info-chip--warning">
                       <FiAlertCircle size={14} /> Permissão negada
+                    </span>
+                  )}
+                  {detectionStatus.deviceBusy && !detectionStatus.permissionDenied && (
+                    <span className="info-chip info-chip--warning">
+                      <FiAlertCircle size={14} /> Webcam em uso
+                    </span>
+                  )}
+                  {detectionStatus.timedOut && (
+                    <span className="info-chip info-chip--warning">
+                      <FiAlertCircle size={14} /> Conexão expirada
                     </span>
                   )}
                 </div>

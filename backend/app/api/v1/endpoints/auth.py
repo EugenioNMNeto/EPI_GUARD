@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException, Depends
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 from datetime import timedelta
 from pydantic import BaseModel
 from typing import Optional
@@ -56,9 +57,11 @@ async def register_user(user_data: UserCreate, db: Session = Depends(get_db)):
         if not normalized_phone or not is_valid_phone(normalized_phone):
             raise HTTPException(status_code=400, detail="Formato de telefone inválido")
     
+    normalized_email = user_data.email.strip().lower() if user_data.email else None
+
     # Verificar se email já existe (se fornecido)
-    if user_data.email:
-        existing_email = db.query(User).filter(User.email == user_data.email).first()
+    if normalized_email:
+        existing_email = db.query(User).filter(func.lower(User.email) == normalized_email).first()
         if existing_email:
             raise HTTPException(status_code=400, detail="Email já está em uso")
     
@@ -72,7 +75,7 @@ async def register_user(user_data: UserCreate, db: Session = Depends(get_db)):
     new_user = User(
         name=user_data.name,  # Incluir nome
         # Username removido
-        email=user_data.email,
+    email=normalized_email,
         phone=normalized_phone,  # Salva telefone normalizado
         hashed_password=hashed_password,
         role=user_data.role
@@ -91,11 +94,16 @@ async def login_for_access_token(
 ):
     try:
         user = None
-        login_identifier = login_data.login_identifier
+        login_identifier = (login_data.login_identifier or "").strip()
         
         # Verificar se é um email (contém @)
         if "@" in login_identifier:
-            user = db.query(User).filter(User.email == login_identifier).first()
+            email_identifier = login_identifier.lower()
+            user = (
+                db.query(User)
+                .filter(func.lower(User.email) == email_identifier)
+                .first()
+            )
         elif is_phone_number(login_identifier):
             # Se parece com telefone, buscar de múltiplas formas
             # 1. Buscar exatamente como foi digitado
