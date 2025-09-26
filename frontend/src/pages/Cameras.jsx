@@ -6,6 +6,7 @@ import { FiEdit, FiTrash2, FiX, FiCheckCircle, FiAlertCircle } from 'react-icons
 import Toast from '../components/Toast'
 import CameraCard from '../components/CameraCard'
 import { usePagination } from '../hooks/usePagination'
+import { AVAILABLE_LABELS, translateLabel } from '../utils/epiLabels'
 
 export default function Cameras() {
   const [cameras, setCameras] = useState([])
@@ -29,12 +30,6 @@ export default function Cameras() {
     department_id: '',
     selected_labels: []
   })
-
-  const availableLabels = [
-    "person", "ear", "ear-mufs", "face", "face-guard", "face-mask",
-    "foot", "tool", "glasses", "gloves", "helmet", "hands", "head",
-    "medical-suit", "shoes", "safety-suit", "safety-vest"
-  ]
 
   useEffect(() => {
     loadCameras()
@@ -353,18 +348,23 @@ Esta ação não pode ser desfeita e a câmera será removida permanentemente do
               </div>
 
               <div className="form-group">
-                <label>Labels de Detecção</label>
+                <label>EPIs Monitorados</label>
                 <div className="labels-grid">
-                  {availableLabels.map(label => (
-                    <label key={label} className="label-checkbox">
-                      <input
-                        type="checkbox"
-                        checked={formData.selected_labels.includes(label)}
-                        onChange={() => toggleLabel(label)}
-                      />
-                      {label}
-                    </label>
-                  ))}
+                  {AVAILABLE_LABELS.map(label => {
+                    const isActive = formData.selected_labels.includes(label)
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        className={`label-toggle ${isActive ? 'active' : ''}`}
+                        onClick={() => toggleLabel(label)}
+                        aria-pressed={isActive}
+                      >
+                        <span className="toggle-indicator" aria-hidden="true" />
+                        <span>{translateLabel(label)}</span>
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
 

@@ -1,6 +1,7 @@
 import React from 'react'
 import { FiEdit, FiTrash2, FiCheckCircle, FiAlertCircle } from 'react-icons/fi'
 import ToggleSwitch from './ToggleSwitch'
+import { translateLabel } from '../utils/epiLabels'
 
 export default function CameraCard({ camera, onEdit, onDelete, onToggle, isUpdating, isDeleting }) {
   return (
@@ -45,10 +46,10 @@ export default function CameraCard({ camera, onEdit, onDelete, onToggle, isUpdat
           />
         </p>
         <p><strong>Departamento:</strong> {camera.department?.nome || 'Não atribuído'}</p>
-        <div className="labels-row"><strong>Labels:</strong> {camera.selected_labels?.length ? (
+        <div className="labels-row"><strong>EPIs Monitorados:</strong> {camera.selected_labels?.length ? (
           <div className="chips-list">
             {camera.selected_labels.slice(0,5).map(lb => (
-              <span className="chip" key={lb}>{lb}</span>
+              <span className="chip" key={lb}>{translateLabel(lb)}</span>
             ))}
             {camera.selected_labels.length > 5 && (
               <span className="chip chip-more">+{camera.selected_labels.length - 5}</span>

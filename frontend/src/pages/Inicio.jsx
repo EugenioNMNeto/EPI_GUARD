@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { FiCamera, FiMonitor, FiShield, FiUser, FiClock, FiMapPin, FiCheckCircle, FiAlertCircle } from 'react-icons/fi'
 import api from '../api/api'
 import '../styles/inicio.css'
+import { translateLabel } from '../utils/epiLabels'
 
 export default function Inicio(){
   const { user } = useAuth()
@@ -17,6 +18,9 @@ export default function Inicio(){
     permissionRequested: false,
     permissionDenied: false
   })
+
+  const videoRef = useRef(null)
+  const [cameraStream, setCameraStream] = useState(null)
 
   // Debug do usuário
   console.log('👤 Dados do usuário:', user)
@@ -38,6 +42,49 @@ export default function Inicio(){
       console.log('⚠️ Usuário não autenticado')
     }
   }, [user])
+
+  // Gerenciar stream da câmera selecionada
+  useEffect(() => {
+    if (!selectedCamera) {
+      if (cameraStream) {
+        cameraStream.getTracks().forEach(track => track.stop())
+        setCameraStream(null)
+      }
+      return
+    }
+
+    if (selectedCamera.stream_url.startsWith('device:')) {
+      const deviceId = selectedCamera.stream_url.substring(7) // remove 'device:'
+      navigator.mediaDevices.getUserMedia({
+        video: { 
+          deviceId: { ideal: deviceId },
+          width: { ideal: 640 },
+          height: { ideal: 480 }
+        }
+      }).then(stream => {
+        setCameraStream(stream)
+      }).catch(err => {
+        console.error('Erro ao acessar câmera:', err)
+        setCameraStream(null)
+      })
+    }
+  }, [selectedCamera])
+
+  // Atualizar video element com o stream
+  useEffect(() => {
+    if (videoRef.current && cameraStream) {
+      videoRef.current.srcObject = cameraStream
+    }
+  }, [cameraStream])
+
+  // Cleanup do stream ao desmontar
+  useEffect(() => {
+    return () => {
+      if (cameraStream) {
+        cameraStream.getTracks().forEach(track => track.stop())
+      }
+    }
+  }, [cameraStream])
 
   // Detectar câmeras disponíveis no dispositivo
   const detectAvailableCameras = async () => {
@@ -284,11 +331,8 @@ export default function Inicio(){
           <div className="greeting-container">
             <div className="greeting-text">
               <h1 className="greeting-title">
-                {getGreeting()}, <span className="user-name">{user?.name || 'Usuário'}</span>!
+                Boa noite, seja bem-vindo ao EPIGuard!
               </h1>
-              <p className="greeting-subtitle">
-                Bem-vindo ao EPIGuard
-              </p>
             </div>
             <div className="datetime-container">
               <div className="current-time">
@@ -418,49 +462,52 @@ export default function Inicio(){
                     </span>
                   </div>
                   
-                  <div className="camera-stream-container">
-                    {selectedCamera.is_active ? (
-                      <div className="camera-stream">
-                        <img 
-                          src={selectedCamera.stream_url} 
-                          alt={`Câmera ${selectedCamera.name}`}
-                          className="stream-image"
-                          onError={(e) => {
-                            e.target.style.display = 'none'
-                            e.target.nextSibling.style.display = 'flex'
-                          }}
-                        />
-                        <div className="stream-error" style={{display: 'none'}}>
-                          <FiCamera size={48} />
-                          <p>Erro ao carregar stream</p>
-                          <small>Verifique a URL: {selectedCamera.stream_url}</small>
+                  <div className="camera-content">
+                    <div className="camera-stream-container">
+                      {selectedCamera.is_active ? (
+                        <div className="camera-stream">
+                          {cameraStream ? (
+                            <video 
+                              ref={videoRef}
+                              autoPlay 
+                              muted 
+                              className="stream-video"
+                            />
+                          ) : (
+                            <div className="stream-error">
+                              <FiCamera size={48} />
+                              <p>Erro ao acessar câmera</p>
+                              <small>Verifique as permissões e tente novamente</small>
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    ) : (
-                      <div className="camera-offline">
-                        <FiCamera size={48} />
-                        <h4>Câmera Offline</h4>
-                        <p>Esta câmera está temporariamente indisponível</p>
-                      </div>
-                    )}
-                  </div>
+                      ) : (
+                        <div className="camera-offline">
+                          <FiCamera size={48} />
+                          <h4>Câmera Offline</h4>
+                          <p>Esta câmera está temporariamente indisponível</p>
+                        </div>
+                      )}
+                    </div>
 
-                  <div className="camera-details">
-                    <div className="detail-item">
-                      <strong>Localização:</strong> {selectedCamera.location}
-                    </div>
-                    <div className="detail-item">
-                      <strong>Departamento:</strong> {selectedCamera.department?.nome || 'Não atribuído'}
-                    </div>
-                    <div className="detail-item">
-                      <strong>EPIs Monitorados:</strong> 
-                      <div className="epi-tags">
-                        {selectedCamera.selected_labels?.length > 0 ? 
-                          selectedCamera.selected_labels.map(label => (
-                            <span key={label} className="epi-tag">{label}</span>
-                          )) : 
-                          <span className="no-epi">Nenhum EPI configurado</span>
-                        }
+                    <div className="camera-details">
+                      <div className="detail-item">
+                        <strong>Localização:</strong> {selectedCamera.location}
+                      </div>
+                      <div className="detail-item">
+                        <strong>Departamento:</strong> {selectedCamera.department?.nome || 'Não atribuído'}
+                      </div>
+                      <div className="detail-item">
+                        <strong>EPIs Monitorados:</strong> 
+                        <div className="epi-tags">
+                          {selectedCamera.selected_labels?.length > 0 ? (
+                            selectedCamera.selected_labels.map(label => (
+                              <span key={label} className="epi-tag">{translateLabel(label)}</span>
+                            ))
+                          ) : (
+                            <span className="no-epi">Nenhum EPI configurado</span>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>
