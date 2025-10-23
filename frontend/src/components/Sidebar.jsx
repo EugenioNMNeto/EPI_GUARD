@@ -49,9 +49,9 @@ export default function Sidebar(){
   return (
   <aside ref={asideRef} className={`inicio-menu ${collapsed? 'collapsed':''}`} onMouseEnter={onEnter} onMouseLeave={onLeave}>
       <div className="menu-inner">
-        <header style={{display:'flex', alignItems:'center', gap:10, padding:'4px 6px 0 6px', minHeight:52}}>
-          <img src="/logo3_branco_sem_fundo.png" alt="Logo" style={{width:32, height:'auto', borderRadius:8}} />
-          {!collapsed && <strong style={{fontSize:15, letterSpacing:.5}}>EPIGuard</strong>}
+        <header style={{display:'flex', alignItems:'center', gap:10, padding:'0 0 0 0', minHeight:52}}>
+          <img src="/logo_sem_letras.png" alt="Logo" style={{width:50, height:'auto', borderRadius:10}} />
+          {!collapsed && <strong style={{fontSize:15, letterSpacing:.7}}>EPIGuard</strong>}
         </header>
         <nav style={{flex:1}}>
           {authLoading && (
