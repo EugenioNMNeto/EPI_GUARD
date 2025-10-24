@@ -50,6 +50,10 @@ async def register_user(user_data: UserCreate, db: Session = Depends(get_db)):
     if not user_data.email and not user_data.phone:
         raise HTTPException(status_code=400, detail="Email ou telefone deve ser fornecido")
     
+    # Validar tamanho da senha (máximo 72 caracteres por limitação do bcrypt)
+    if len(user_data.password) > 72:
+        raise HTTPException(status_code=400, detail="Senha não pode ter mais de 72 caracteres")
+    
     # Normalizar telefone se fornecido
     normalized_phone = None
     if user_data.phone:

@@ -11,11 +11,27 @@ from app.core.config import settings
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/v1/auth/login")
 
+# Bcrypt tem limite de 72 bytes para senhas
+MAX_PASSWORD_LENGTH = 72
+
+def _truncate_password(password: str) -> str:
+    """Trunca a senha para o limite de 72 bytes do bcrypt"""
+    if isinstance(password, str):
+        password_bytes = password.encode('utf-8')
+        if len(password_bytes) > MAX_PASSWORD_LENGTH:
+            # Trunca em 72 bytes
+            return password_bytes[:MAX_PASSWORD_LENGTH].decode('utf-8', errors='ignore')
+    return password
+
 def verify_password(plain_password, hashed_password):
-    return pwd_context.verify(plain_password, hashed_password)
+    # Trunca a senha antes de verificar
+    truncated_password = _truncate_password(plain_password)
+    return pwd_context.verify(truncated_password, hashed_password)
 
 def get_password_hash(password):
-    return pwd_context.hash(password)
+    # Trunca a senha antes de fazer hash
+    truncated_password = _truncate_password(password)
+    return pwd_context.hash(truncated_password)
 
 def create_access_token(data: dict, expires_delta: timedelta = None):
     to_encode = data.copy()
