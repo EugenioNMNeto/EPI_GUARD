@@ -80,7 +80,8 @@ export default function CameraZoomModal({
             frame: payload.frame || prev.frame,
             detections: Array.isArray(payload.detections) ? payload.detections : [],
             detectionCount: typeof payload.detection_count === 'number' ? payload.detection_count : (payload.detections?.length || 0),
-            lastDetectionAt: payload.timestamp || payload.last_detection_at || new Date().toISOString(),
+            // Prefer explicit last_inference_at sent by backend when available
+            lastDetectionAt: payload.last_inference_at || payload.timestamp || payload.last_detection_at || new Date().toISOString(),
             error: null
           }))
         } catch (err) {

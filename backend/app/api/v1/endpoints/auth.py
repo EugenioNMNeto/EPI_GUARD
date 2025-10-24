@@ -50,9 +50,14 @@ async def register_user(user_data: UserCreate, db: Session = Depends(get_db)):
     if not user_data.email and not user_data.phone:
         raise HTTPException(status_code=400, detail="Email ou telefone deve ser fornecido")
     
-    # Validar tamanho da senha (máximo 72 caracteres por limitação do bcrypt)
-    if len(user_data.password) > 72:
-        raise HTTPException(status_code=400, detail="Senha não pode ter mais de 72 caracteres")
+    # Validar tamanho da senha em bytes (máximo 72 bytes por limitação do bcrypt)
+    try:
+        password_bytes = user_data.password.encode("utf-8")
+    except Exception:
+        raise HTTPException(status_code=400, detail="Senha inválida")
+
+    if len(password_bytes) > 72:
+        raise HTTPException(status_code=400, detail="Senha não pode ter mais de 72 bytes quando codificada em UTF-8; reduza o tamanho da senha")
     
     # Normalizar telefone se fornecido
     normalized_phone = None

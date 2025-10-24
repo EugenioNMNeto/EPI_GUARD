@@ -69,7 +69,11 @@ def _read_int_env(name: str, default: int) -> int:
         return default
 
 
-TARGET_INFERENCE_FPS = max(0.0, _read_float_env("CAMERA_TARGET_FPS", 8.0))
+# Changed to 1/30 FPS (every 30 seconds) for efficiency - process photos at intervals instead of continuous AI
+TARGET_INFERENCE_FPS = max(0.0, _read_float_env("CAMERA_TARGET_FPS", 1.0/60.0))
+# Inference interval (seconds) - default 60s (one inference per minute)
+INFERENCE_INTERVAL_SECONDS = _read_float_env("CAMERA_INFERENCE_INTERVAL_SECONDS", 60.0)
+# Minimum sleep to respect target FPS when running inference
 MIN_INFERENCE_INTERVAL = (1.0 / TARGET_INFERENCE_FPS) if TARGET_INFERENCE_FPS > 0 else 0.0
 FRAME_SKIP_CYCLES = max(0, _read_int_env("CAMERA_FRAME_SKIP", 0))
 MAX_FRAME_WIDTH = max(0, _read_int_env("CAMERA_MAX_FRAME_WIDTH", 960))
@@ -94,7 +98,7 @@ def capture_and_process_frame(cap, cv2, model, selected_class_ids, available_cla
         return False, None, []
 
     frame = maybe_resize_frame(frame, cv2)
-
+    # Run inference but keep the original (non-annotated) frame for UI
     annotated_frame, detections = run_yolo_inference(
         model,
         frame,
@@ -102,9 +106,11 @@ def capture_and_process_frame(cap, cv2, model, selected_class_ids, available_cla
         available_classes
     )
 
-    ok, buffer = cv2.imencode(".jpg", annotated_frame)
-    if not ok:
-        ok, buffer = cv2.imencode(".jpg", frame)
+    # Encode the original frame (not the annotated one) so the UI shows the raw camera image
+    ok, buffer = cv2.imencode(".jpg", frame)
+    if not ok or buffer is None:
+        # fallback to annotated frame if original can't be encoded
+        ok, buffer = cv2.imencode(".jpg", annotated_frame)
     if not ok or buffer is None:
         raise RuntimeError("Falha ao codificar frame da câmera para JPEG")
 
@@ -479,20 +485,61 @@ async def websocket_endpoint(websocket: WebSocket, camera_id: int):
                 await asyncio.sleep(0.005)
                 continue
 
-            if MIN_INFERENCE_INTERVAL > 0:
-                elapsed_since_last = time.time() - last_inference_ts
-                if elapsed_since_last < MIN_INFERENCE_INTERVAL:
-                    await asyncio.sleep(MIN_INFERENCE_INTERVAL - elapsed_since_last)
+            now_ts = time.time()
+            elapsed_since_last = now_ts - last_inference_ts
 
-            success, frame_base64, detections = await loop.run_in_executor(
-                INFERENCE_EXECUTOR,
-                capture_and_process_frame,
-                cap,
-                cv2,
-                model,
-                selected_class_ids,
-                available_classes
-            )
+            # Decide whether to run heavy inference or a lightweight capture
+            if elapsed_since_last >= INFERENCE_INTERVAL_SECONDS:
+                # Run expensive inference in executor
+                if MIN_INFERENCE_INTERVAL > 0:
+                    # ensure we respect the min inference FPS spacing
+                    wait = max(0.0, MIN_INFERENCE_INTERVAL - (time.time() - last_inference_ts))
+                    if wait > 0:
+                        await asyncio.sleep(wait)
+
+                success, frame_base64, detections = await loop.run_in_executor(
+                    INFERENCE_EXECUTOR,
+                    capture_and_process_frame,
+                    cap,
+                    cv2,
+                    model,
+                    selected_class_ids,
+                    available_classes
+                )
+                if success:
+                    last_inference_ts = time.time()
+            else:
+                # Lightweight: just read a frame and send it without running the model
+                try:
+                    success, frame = cap.read()
+                except Exception:
+                    success = False
+                    frame = None
+
+                if not success or frame is None:
+                    consecutive_read_failures += 1
+                    print(f"[WS] Falha na captura leve da câmera {camera_id} (tentativa {consecutive_read_failures})")
+                    if consecutive_read_failures > 5:
+                        await websocket.send_json({
+                            "camera_id": camera_id,
+                            "frame": None,
+                            "detections": [],
+                            "detection_count": 0,
+                            "selected_labels": selected_labels,
+                            "error": "Stream da câmera temporariamente indisponível."
+                        })
+                        break
+                    await asyncio.sleep(0.1)
+                    continue
+
+                consecutive_read_failures = 0
+                frame = maybe_resize_frame(frame, cv2)
+                ok, buffer = cv2.imencode('.jpg', frame)
+                if ok and buffer is not None:
+                    frame_base64 = base64.b64encode(buffer).decode('utf-8')
+                else:
+                    frame_base64 = None
+                detections = []
             if not success:
                 consecutive_read_failures += 1
                 print(f"[WS] Falha na captura da câmera {camera_id} (tentativa {consecutive_read_failures})")
@@ -510,13 +557,13 @@ async def websocket_endpoint(websocket: WebSocket, camera_id: int):
                 continue
 
             consecutive_read_failures = 0
-            last_inference_ts = time.time()
 
             await websocket.send_json({
                 "camera_id": camera_id,
                 "frame": frame_base64,
                 "detections": detections,
                 "detection_count": len(detections),
+                "last_inference_at": (datetime.utcfromtimestamp(last_inference_ts).isoformat() + 'Z') if last_inference_ts else None,
                 "selected_labels": selected_labels,
                 "error": None
             })
