@@ -11,7 +11,7 @@ import time
 import atexit
 
 from app.db.session import get_db
-from app.db.base import Camera, User
+from app.db.base import Camera, User, Alert
 from app.core.security import get_current_user
 
 router = APIRouter()
@@ -72,11 +72,18 @@ def _read_int_env(name: str, default: int) -> int:
 # Changed to 1/30 FPS (every 30 seconds) for efficiency - process photos at intervals instead of continuous AI
 TARGET_INFERENCE_FPS = max(0.0, _read_float_env("CAMERA_TARGET_FPS", 1.0/60.0))
 # Inference interval (seconds) - default 60s (one inference per minute)
-INFERENCE_INTERVAL_SECONDS = _read_float_env("CAMERA_INFERENCE_INTERVAL_SECONDS", 60.0)
+INFERENCE_INTERVAL_SECONDS = _read_float_env("CAMERA_INFERENCE_INTERVAL_SECONDS", 30.0)  # Temporariamente 30s para teste
 # Minimum sleep to respect target FPS when running inference
 MIN_INFERENCE_INTERVAL = (1.0 / TARGET_INFERENCE_FPS) if TARGET_INFERENCE_FPS > 0 else 0.0
 FRAME_SKIP_CYCLES = max(0, _read_int_env("CAMERA_FRAME_SKIP", 0))
 MAX_FRAME_WIDTH = max(0, _read_int_env("CAMERA_MAX_FRAME_WIDTH", 960))
+# Cooldown entre alertas por câmera (segundos) para evitar spam
+ALERT_COOLDOWN_SECONDS = _read_float_env("CAMERA_ALERT_COOLDOWN_SECONDS", 60.0)
+# Labels padrão que representam EPI (caso a câmera não tenha selected_labels)
+DEFAULT_REQUIRED_EPI_LABELS = set([
+    "helmet", "helmet-1", "hardhat", "safety-vest", "safety_vest", "face-mask",
+    "face_mask", "gloves", "glasses", "safety-suit"
+])
 
 
 def maybe_resize_frame(frame, cv2_module):
@@ -308,6 +315,69 @@ def open_video_capture(cv2, source):
     return _configure_capture_buffer(cv2, cv2.VideoCapture(source))
 
 
+def _send_telegram_sync(message: str, image_base64: str = None):
+    """Envia uma mensagem para o bot do Telegram de forma síncrona (chamada em executor)."""
+    try:
+        import os
+        import requests
+        import base64
+        import tempfile
+
+        token = os.getenv("TELEGRAM_BOT_TOKEN")
+        chat_id = os.getenv("TELEGRAM_CHAT_ID")
+        if not token or not chat_id:
+            print("[Telegram] TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID não configurados; pulando envio de alerta")
+            return
+
+        url = f"https://api.telegram.org/bot{token}/sendMessage"
+        payload = {
+            "chat_id": chat_id,
+            "text": message,
+            "parse_mode": "Markdown"
+        }
+
+        # Se houver imagem, enviar foto junto
+        if image_base64:
+            try:
+                # Decodificar base64 para bytes
+                image_data = base64.b64decode(image_base64.split(',')[1] if ',' in image_base64 else image_base64)
+                
+                # Criar arquivo temporário
+                with tempfile.NamedTemporaryFile(suffix='.jpg', delete=False) as temp_file:
+                    temp_file.write(image_data)
+                    temp_file_path = temp_file.name
+                
+                # Enviar foto
+                photo_url = f"https://api.telegram.org/bot{token}/sendPhoto"
+                with open(temp_file_path, 'rb') as photo_file:
+                    files = {'photo': photo_file}
+                    data = {
+                        'chat_id': chat_id,
+                        'caption': message,
+                        'parse_mode': 'Markdown'
+                    }
+                    resp = requests.post(photo_url, files=files, data=data, timeout=10)
+                
+                # Limpar arquivo temporário
+                import os
+                os.unlink(temp_file_path)
+                
+                if not resp.ok:
+                    print(f"[Telegram] Falha ao enviar foto: {resp.status_code} - {resp.text}")
+                    # Fallback: enviar apenas mensagem
+                    resp = requests.post(url, json=payload, timeout=10)
+            except Exception as img_e:
+                print(f"[Telegram] Erro ao enviar foto: {img_e}; enviando apenas mensagem")
+                resp = requests.post(url, json=payload, timeout=10)
+        else:
+            resp = requests.post(url, json=payload, timeout=10)
+
+        if not resp.ok:
+            print(f"[Telegram] Falha ao enviar mensagem: {resp.status_code} - {resp.text}")
+    except Exception as e:
+        print(f"[Telegram] Erro ao enviar mensagem: {e}")
+
+
 # ---------- Schemas ----------
 class CameraCreate(BaseModel):
     name: str
@@ -443,6 +513,10 @@ async def websocket_endpoint(websocket: WebSocket, camera_id: int):
     consecutive_read_failures = 0
     frame_sequence = 0
     last_inference_ts = 0.0
+    # Timestamp do último alerta enviado por essa conexão (evita spam por câmera)
+    last_alert_sent_ts = 0.0
+    # Contador de inferências pesadas consecutivas onde foi observado pessoa sem EPI
+    consecutive_no_epi = 0
 
     try:
         while True:
@@ -508,6 +582,74 @@ async def websocket_endpoint(websocket: WebSocket, camera_id: int):
                 )
                 if success:
                     last_inference_ts = time.time()
+                    # ---- nova lógica: alertar SOMENTE se houver pessoa sem EPI em 2 inferências pesadas consecutivas ----
+                    try:
+                        # Verificar se a câmera tem selected_labels configurados
+                        if not selected_labels:
+                            print(f"[ALERT] Câmera {camera_id} não tem selected_labels configurados; pulando verificação de EPI")
+                        else:
+                            # Garantir que "person" está nos selected_labels
+                            if "person" not in selected_labels:
+                                print(f"[ALERT] Câmera {camera_id} não tem 'person' nos selected_labels; pulando verificação")
+                            else:
+                                # Labels de EPI são todos os selected_labels exceto "person"
+                                epi_labels = [label for label in selected_labels if label != "person"]
+
+                                det_names = [str(d.get('class', '')).lower() for d in detections]
+                                print(f"[DEBUG] Detecções na câmera {camera_id}: {det_names}")
+                                print(f"[DEBUG] Selected labels: {selected_labels}")
+                                print(f"[DEBUG] EPI labels a verificar: {epi_labels}")
+
+                                # detectar presença de pessoa
+                                detected_person = any('person' in name for name in det_names)
+                                print(f"[DEBUG] Pessoa detectada: {detected_person}")
+
+                                # detectar presença de TODOS os EPI requeridos
+                                detected_all_epi = all(any(epi.lower() in name for name in det_names) for epi in epi_labels) if epi_labels else True
+                                print(f"[DEBUG] Todos EPI detectados: {detected_all_epi}")
+
+                                if detected_person and not detected_all_epi:
+                                    consecutive_no_epi += 1
+                                    print(f"[YOLO] Pessoa sem EPI detectada na câmera {camera_id} (consec_no_epi={consecutive_no_epi})")
+                                else:
+                                    if consecutive_no_epi:
+                                        print(f"[YOLO] Todos EPI detectados ou sem pessoa — reset contador para câmera {camera_id}")
+                                    consecutive_no_epi = 0
+
+                                # Se atingiu 2 inferências pesadas consecutivas sem EPI -> gerar alerta (respeitando cooldown)
+                                if consecutive_no_epi >= 2:
+                                    now_alert = time.time()
+                                    if (now_alert - last_alert_sent_ts) >= ALERT_COOLDOWN_SECONDS:
+                                        # salvar alerta no banco (descrição com as últimas detecções)
+                                        try:
+                                            from app.db.session import SessionLocal
+                                            with SessionLocal() as alert_db:
+                                                alert_desc = "; ".join([
+                                                    f"{d.get('class','?')} ({d.get('confidence',0):.2f})" for d in detections
+                                                ])[:490]
+                                                alert_obj = Alert(camera_id=camera_id, alert_type="no_epi", description=alert_desc)
+                                                alert_db.add(alert_obj)
+                                                alert_db.commit()
+                                                alert_db.refresh(alert_obj)
+                                        except Exception as db_e:
+                                            print(f"[ALERT] Falha ao salvar alerta no DB: {db_e}")
+
+                                        # montar mensagem melhorada com horário e enviar com foto
+                                        try:
+                                            cam_name = getattr(camera, 'name', str(camera_id)) if camera is not None else str(camera_id)
+                                            alert_time = datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')
+                                            message = f"🚨 *Alerta de Ausência de EPI*\n\n📍 **Câmera:** {cam_name} (ID: {camera_id})\n⏰ **Horário:** {alert_time}\n👤 **Detecções:** {alert_desc}\n\nPessoa detectada sem equipamento de proteção individual obrigatório."
+                                            
+                                            # Enviar com a imagem do frame atual
+                                            loop.run_in_executor(INFERENCE_EXECUTOR, _send_telegram_sync, message, frame_base64)
+                                        except Exception as send_e:
+                                            print(f"[ALERT] Erro ao agendar envio Telegram: {send_e}")
+
+                                        last_alert_sent_ts = now_alert
+                                        # Após enviar alerta, resetamos contador para evitar repetição imediata
+                                        consecutive_no_epi = 0
+                    except Exception as e:
+                        print(f"[ALERT] Erro ao processar lógica de ausência de EPI: {e}")
             else:
                 # Lightweight: just read a frame and send it without running the model
                 try:
