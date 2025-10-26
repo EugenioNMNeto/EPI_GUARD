@@ -40,7 +40,6 @@ venv.bak/
 .idea/
 .vscode/
 *.code-workspace
-.env
 
 # =========================
 # Testes e relatórios
