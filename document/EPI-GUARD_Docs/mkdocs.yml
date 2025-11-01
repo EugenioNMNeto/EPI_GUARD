@@ -1,0 +1,8 @@
+site_name: EPI-GUARD Documentation
+site_description: Comprehensive documentation for EPI-GUARD products and services.
+
+dev_addr: localhost:8001
+
+nav:
+  - Home: index.md
+  - API Reference: api_docs/API.md
