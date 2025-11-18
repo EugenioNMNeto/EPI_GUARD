@@ -1,8 +1,99 @@
 site_name: EPI-GUARD Documentation
-site_description: Comprehensive documentation for EPI-GUARD products and services.
+site_description: Sistema de detecção de EPIs em tempo real com YOLO e OpenCV
+site_author: Equipe EPI-GUARD
+site_url: https://epiguard.com.br
+
+# Repository
+repo_name: EugenioNMNeto/EPI_GUARD
+repo_url: https://github.com/EugenioNMNeto/EPI_GUARD
+
+# Configuration
+theme:
+  name: material
+  language: pt-BR
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Mudar para modo escuro
+    - scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Mudar para modo claro
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.tabs
+    - navigation.sections
+    - navigation.expand
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+
+# Extensions
+markdown_extensions:
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - admonition
+  - pymdownx.details
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+
+# Plugins
+plugins:
+  - search:
+      lang: pt
 
 dev_addr: localhost:8001
 
+# Navigation
 nav:
   - Home: index.md
-  - API Reference: api_docs/API.md
+  - Início Rápido:
+    - Instalação: getting-started/installation.md
+    - Configuração Inicial: getting-started/configuration.md
+    - Primeiro Uso: getting-started/first-use.md
+  - Arquitetura:
+    - Visão Geral: architecture/overview.md
+    - Backend: architecture/backend.md
+    - Frontend: architecture/frontend.md
+    - Banco de Dados: architecture/database.md
+  - API Reference:
+    - Visão Geral: api/overview.md
+    - Autenticação: api/authentication.md
+    - Usuários: api/users.md
+    - Câmeras: api/cameras.md
+    - Alertas: api/alerts.md
+    - Dashboard: api/dashboard.md
+    - Departamentos: api/departments.md
+  - Detecção de EPIs:
+    - Modelo YOLO: ml/yolo-model.md
+    - Classes de EPIs: ml/epi-classes.md
+    - Configuração de Câmeras: ml/camera-setup.md
+    - Sistema de Alertas: ml/alert-system.md
+  - Guias:
+    - Deployment: guides/deployment.md
+    - Variáveis de Ambiente: guides/environment-variables.md
+    - Troubleshooting: guides/troubleshooting.md
+    - Segurança: guides/security.md
+  - Desenvolvimento:
+    - Configuração Dev: development/setup.md
+    - Contribuindo: development/contributing.md
+    - Testes: development/testing.md
+    - Migrations: development/migrations.md
