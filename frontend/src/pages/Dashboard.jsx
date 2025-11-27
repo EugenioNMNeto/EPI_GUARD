@@ -230,6 +230,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [lastUpdate, setLastUpdate] = useState(new Date())
+  const [resolvingAlerts, setResolvingAlerts] = useState(new Set())
 
   useEffect(() => {
     fetchDashboardData()
@@ -258,6 +259,37 @@ export default function Dashboard() {
     const seconds = Math.floor((new Date() - lastUpdate) / 1000)
     if (seconds < 60) return `${seconds}s`
     return `${Math.floor(seconds / 60)} min`
+  }
+
+  const handleResolveAlert = async (alertId) => {
+    if (resolvingAlerts.has(alertId)) return
+    
+    setResolvingAlerts(prev => new Set(prev).add(alertId))
+    
+    try {
+      await api.patch(`/alerts/${alertId}/resolve`)
+      
+      // Atualizar o estado local imediatamente para feedback rápido
+      setDashboardData(prev => ({
+        ...prev,
+        recent_alerts: prev.recent_alerts.map(alert =>
+          alert.id === alertId ? { ...alert, is_resolved: true } : alert
+        ),
+        unresolved_alerts: Math.max(0, prev.unresolved_alerts - 1)
+      }))
+      
+      // Recarregar dados completos do dashboard
+      fetchDashboardData()
+    } catch (err) {
+      console.error('Erro ao resolver alerta:', err)
+      alert('Erro ao resolver alerta. Tente novamente.')
+    } finally {
+      setResolvingAlerts(prev => {
+        const next = new Set(prev)
+        next.delete(alertId)
+        return next
+      })
+    }
   }
 
   if (loading) {
@@ -429,9 +461,17 @@ export default function Dashboard() {
                         <td>{alert.description}</td>
                         <td>{new Date(alert.timestamp).toLocaleString('pt-BR')}</td>
                         <td>
-                          <span className={`alert-status ${alert.is_resolved ? 'resolved' : 'pending'}`}>
-                            {alert.is_resolved ? 'Resolvido' : 'Pendente'}
-                          </span>
+                          {alert.is_resolved ? (
+                            <span className="alert-status resolved">Resolvido</span>
+                          ) : (
+                            <button
+                              className="alert-status pending clickable"
+                              onClick={() => handleResolveAlert(alert.id)}
+                              disabled={resolvingAlerts.has(alert.id)}
+                            >
+                              {resolvingAlerts.has(alert.id) ? 'Resolvendo...' : 'Pendente'}
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}

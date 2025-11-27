@@ -573,6 +573,27 @@
   border-radius: 12px;
   font-size: 0.8rem;
   font-weight: 600;
+  border: none;
+  cursor: default;
+}
+
+.alert-status.clickable {
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.alert-status.clickable:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.25);
+  transform: scale(1.05);
+}
+
+.alert-status.clickable:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.alert-status.clickable:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 
 .alert-status.resolved {
