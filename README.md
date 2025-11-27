@@ -105,3 +105,27 @@ Para rodar a api basta estar no caminha .\EPI_GUARD\backend
 
 E rodar o comando uvicorn app.main:app --reload no terminal
 ```
+
+## 📊 Métricas do Modelo
+
+Para visualizar as métricas detalhadas do modelo YOLO:
+
+### Ver Documentação de Métricas
+```bash
+cd .\document\EPI-GUARD_Docs\
+mkdocs serve -a localhost:8001
+```
+Acesse: http://localhost:8001 e navegue até **Detecção de EPIs > Métricas e Performance**
+
+### Extrair Métricas do Modelo
+```bash
+cd .\backend\
+python .\scripts\extract_model_metrics.py
+```
+
+Este script irá exibir:
+- Tamanho e arquitetura do modelo
+- Total de parâmetros
+- Classes detectadas
+- Performance de inferência (CPU/GPU)
+- Configurações padrão

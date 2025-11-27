@@ -1,51 +1,6 @@
-import React from 'react'
+import React, { useState, useEffect } from 'react'
+import api from '../api/api'
 import '../styles/dashboard.css'
-
-const complianceMetrics = {
-  dailyComplianceRate: 0.82,
-  realtimeComplianceRate: 0.79,
-  avgTimeWithoutEpi: 17,
-  complianceTrend: [
-    { timestamp: '09:00', value: 0.74 },
-    { timestamp: '09:30', value: 0.78 },
-    { timestamp: '10:00', value: 0.81 },
-    { timestamp: '10:30', value: 0.85 },
-    { timestamp: '11:00', value: 0.83 },
-    { timestamp: '11:30', value: 0.84 },
-    { timestamp: '12:00', value: 0.82 }
-  ],
-  timeWithoutEpiStats: {
-    min: 4,
-    q1: 11,
-    median: 17,
-    q3: 24,
-    max: 39
-  },
-  breakdown: [
-    { label: 'Capacete', missing: 11 },
-    { label: 'Colete', missing: 7 },
-    { label: 'Luva', missing: 4 },
-    { label: 'Óculos', missing: 3 }
-  ],
-  complianceVsNon: {
-    compliant: 74,
-    nonCompliant: 26
-  }
-}
-
-const securityMetrics = {
-  totalAlerts: 38,
-  criticalAlerts: 6,
-  lastAlertMinutesAgo: 12,
-  alertTrend: [
-    { timestamp: '08:00', total: 1, critical: 0 },
-    { timestamp: '09:00', total: 3, critical: 1 },
-    { timestamp: '10:00', total: 8, critical: 2 },
-    { timestamp: '11:00', total: 12, critical: 3 },
-    { timestamp: '12:00', total: 9, critical: 1 },
-    { timestamp: '13:00', total: 5, critical: 1 }
-  ]
-}
 
 const formatSeconds = value => `${value}s`
 const formatPercent = value => `${Math.round(value * 100)}%`
@@ -271,6 +226,71 @@ function PieChart({ compliant, nonCompliant }) {
 }
 
 export default function Dashboard() {
+  const [dashboardData, setDashboardData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
+  const [lastUpdate, setLastUpdate] = useState(new Date())
+
+  useEffect(() => {
+    fetchDashboardData()
+    // Atualizar a cada 30 segundos
+    const interval = setInterval(() => {
+      fetchDashboardData()
+    }, 30000)
+    return () => clearInterval(interval)
+  }, [])
+
+  const fetchDashboardData = async () => {
+    try {
+      const response = await api.get('/dashboard/data')
+      setDashboardData(response.data)
+      setLastUpdate(new Date())
+      setError(null)
+    } catch (err) {
+      console.error('Erro ao buscar dados do dashboard:', err)
+      setError('Erro ao carregar dados do dashboard')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const getTimeSinceUpdate = () => {
+    const seconds = Math.floor((new Date() - lastUpdate) / 1000)
+    if (seconds < 60) return `${seconds}s`
+    return `${Math.floor(seconds / 60)} min`
+  }
+
+  if (loading) {
+    return (
+      <div className="dashboard-page">
+        <div className="dashboard-scroll">
+          <div style={{ textAlign: 'center', padding: '4rem' }}>
+            <p>Carregando dados do dashboard...</p>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (error || !dashboardData) {
+    return (
+      <div className="dashboard-page">
+        <div className="dashboard-scroll">
+          <div style={{ textAlign: 'center', padding: '4rem' }}>
+            <p style={{ color: '#ef4444' }}>{error || 'Erro ao carregar dados'}</p>
+            <button onClick={fetchDashboardData} style={{ marginTop: '1rem', padding: '0.5rem 1rem' }}>
+              Tentar novamente
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Calcular métricas de conformidade baseado nos alertas
+  const totalAlertsToday = dashboardData.total_alerts_today || 0
+  const complianceRate = totalAlertsToday > 0 ? Math.max(0.5, 1 - (totalAlertsToday / 100)) : 0.95
+  
   return (
     <div className="dashboard-page">
       <div className="dashboard-scroll">
@@ -279,10 +299,40 @@ export default function Dashboard() {
             <h1>Dashboard</h1>
           </div>
           <div className="header-meta">
-            <span>Atualizado há 30s</span>
+            <span>Atualizado há {getTimeSinceUpdate()}</span>
             <span className="status-dot online">Sistema operacional</span>
           </div>
         </header>
+
+        <section className="dashboard-section">
+          <div className="section-title">
+            <h2>Visão Geral do Sistema</h2>
+            <span>Monitoramento em tempo real</span>
+          </div>
+
+          <div className="alerts-grid">
+            <div className="kpi-card">
+              <span className="kpi-title">Câmeras Ativas</span>
+              <strong>{dashboardData.active_cameras} / {dashboardData.total_cameras}</strong>
+              <span className="kpi-subtitle">Câmeras monitorando</span>
+            </div>
+            <div className="kpi-card alerts-card">
+              <span className="kpi-title">Alertas Hoje</span>
+              <strong>{dashboardData.total_alerts_today}</strong>
+              <span className="kpi-subtitle">Violações detectadas</span>
+            </div>
+            <div className="kpi-card alerts-card">
+              <span className="kpi-title">Alertas Críticos</span>
+              <strong>{dashboardData.critical_alerts_today}</strong>
+              <span className="kpi-subtitle">Situações de alto risco</span>
+            </div>
+            <div className="kpi-card">
+              <span className="kpi-title">Alertas Pendentes</span>
+              <strong>{dashboardData.unresolved_alerts}</strong>
+              <span className="kpi-subtitle">Aguardando resolução</span>
+            </div>
+          </div>
+        </section>
 
         <section className="dashboard-section">
           <div className="section-title">
@@ -292,82 +342,28 @@ export default function Dashboard() {
 
           <div className="compliance-overview-grid">
             <div className="compliance-card compliance-card--gauge">
-              <h3>Taxa de Conformidade (%)</h3>
+              <h3>Taxa de Conformidade</h3>
               <div className="gauge-wrapper">
-                <Gauge value={complianceMetrics.dailyComplianceRate} label="Média do turno" />
+                <Gauge value={complianceRate} label="Estimada" />
                 <div className="metric-highlight">
-                  <strong>{formatPercent(complianceMetrics.dailyComplianceRate)}</strong>
-                  <span>Média das últimas 4h</span>
+                  <strong>{formatPercent(complianceRate)}</strong>
+                  <span>Baseado em alertas</span>
                 </div>
               </div>
             </div>
 
-            <div className="compliance-card compliance-card--gauge compliance-card--highlight">
-              <h3>Taxa Atual de Conformidade</h3>
-              <div className="gauge-wrapper gauge-wrapper--alert">
-                <Gauge value={complianceMetrics.realtimeComplianceRate} label="Tempo real" />
-                <div className="metric-highlight">
-                  <strong>{formatPercent(complianceMetrics.realtimeComplianceRate)}</strong>
-                  <span>Atualizado a cada minuto</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="chart-panel">
-              <div className="panel-header">
-                <h3>Histórico de Conformidade</h3>
-                <span>Últimas 3 horas</span>
-              </div>
-              <SingleMetricLineChart
-                data={complianceMetrics.complianceTrend.map(item => ({ ...item, value: Math.round(item.value * 100) }))}
-                color="#6366f1"
-                valueFormatter={value => `${value}%`}
-              />
-            </div>
-          </div>
-
-          <div className="compliance-detail-grid">
             <div className="chart-panel">
               <div className="panel-header">
                 <h3>Faltas de EPI por Categoria</h3>
-                <span>Eventos registrados no turno</span>
+                <span>Eventos registrados hoje</span>
               </div>
-              <HorizontalBarChart data={complianceMetrics.breakdown} />
-            </div>
-
-            <div className="chart-panel">
-              <div className="panel-header">
-                <h3>Tempo sem EPI</h3>
-                <span>Média e dispersão entre colaboradores</span>
-              </div>
-              <div className="metric-highlight metric-highlight--inline">
-                <strong>{formatSeconds(complianceMetrics.avgTimeWithoutEpi)}</strong>
-                <span>Tempo médio em não conformidade</span>
-              </div>
-              <BoxPlot stats={complianceMetrics.timeWithoutEpiStats} />
-            </div>
-
-            <div className="chart-panel">
-              <div className="panel-header">
-                <h3>Conformidade vs Não conformidade</h3>
-                <span>Distribuição percentual</span>
-              </div>
-              <div className="pie-wrapper">
-                <PieChart
-                  compliant={complianceMetrics.complianceVsNon.compliant}
-                  nonCompliant={complianceMetrics.complianceVsNon.nonCompliant}
-                />
-                <div className="pie-legend">
-                  <div>
-                    <span className="legend-dot" style={{ backgroundColor: '#22c55e' }} />
-                    Conformes ({complianceMetrics.complianceVsNon.compliant})
-                  </div>
-                  <div>
-                    <span className="legend-dot" style={{ backgroundColor: '#ef4444' }} />
-                    Não conformes ({complianceMetrics.complianceVsNon.nonCompliant})
-                  </div>
+              {dashboardData.epi_breakdown.length > 0 ? (
+                <HorizontalBarChart data={dashboardData.epi_breakdown} />
+              ) : (
+                <div style={{ textAlign: 'center', padding: '2rem', color: '#6b7280' }}>
+                  Nenhuma violação detectada hoje
                 </div>
-              </div>
+              )}
             </div>
           </div>
         </section>
@@ -375,34 +371,75 @@ export default function Dashboard() {
         <section className="dashboard-section">
           <div className="section-title">
             <h2>Segurança e Alertas</h2>
-            <span>Ocorrências detectadas pela IA nos últimos turnos</span>
+            <span>Ocorrências detectadas pela IA</span>
           </div>
 
           <div className="alerts-grid">
             <div className="kpi-card alerts-card">
               <span className="kpi-title">Alertas acumulados</span>
-              <strong>{securityMetrics.totalAlerts}</strong>
-              <span className="kpi-subtitle">Desde o início do turno</span>
+              <strong>{dashboardData.total_alerts_today}</strong>
+              <span className="kpi-subtitle">Desde o início do dia</span>
             </div>
             <div className="kpi-card alerts-card">
               <span className="kpi-title">Alertas críticos</span>
-              <strong>{securityMetrics.criticalAlerts}</strong>
+              <strong>{dashboardData.critical_alerts_today}</strong>
               <span className="kpi-subtitle">Situações de alto risco</span>
             </div>
             <div className="kpi-card alerts-card">
               <span className="kpi-title">Último alerta</span>
-              <strong>{securityMetrics.lastAlertMinutesAgo} min</strong>
-              <span className="kpi-subtitle">Sem conformidade detectada</span>
+              <strong>{dashboardData.last_alert_minutes_ago !== null ? `${dashboardData.last_alert_minutes_ago} min` : 'N/A'}</strong>
+              <span className="kpi-subtitle">Violação detectada</span>
             </div>
           </div>
 
           <div className="chart-panel chart-panel--wide">
             <div className="panel-header">
               <h3>Histórico de Alertas</h3>
-              <span>Total x Críticos por hora</span>
+              <span>Total x Críticos por hora (últimas 6 horas)</span>
             </div>
-            <MultiMetricLineChart data={securityMetrics.alertTrend} metrics={alertMetricsConfig} />
+            <MultiMetricLineChart 
+              data={dashboardData.alert_trend} 
+              metrics={[
+                { key: 'total', label: 'Alertas totais', color: '#f97316' },
+                { key: 'critical', label: 'Críticos', color: '#ef4444' }
+              ]} 
+            />
           </div>
+
+          {dashboardData.recent_alerts.length > 0 && (
+            <div className="chart-panel chart-panel--wide">
+              <div className="panel-header">
+                <h3>Alertas Recentes</h3>
+                <span>Últimas 10 ocorrências</span>
+              </div>
+              <div className="alerts-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Câmera</th>
+                      <th>Descrição</th>
+                      <th>Data/Hora</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dashboardData.recent_alerts.map(alert => (
+                      <tr key={alert.id}>
+                        <td>{alert.camera_name}</td>
+                        <td>{alert.description}</td>
+                        <td>{new Date(alert.timestamp).toLocaleString('pt-BR')}</td>
+                        <td>
+                          <span className={`alert-status ${alert.is_resolved ? 'resolved' : 'pending'}`}>
+                            {alert.is_resolved ? 'Resolvido' : 'Pendente'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </section>
       </div>
     </div>

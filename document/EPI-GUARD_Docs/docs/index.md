@@ -119,7 +119,7 @@ Detalhes técnicos sobre a estrutura do backend, frontend e banco de dados.
 Documentação completa de todos os endpoints da API REST.
 
 ### [Detecção de EPIs](ml/yolo-model.md)
-Informações sobre o modelo YOLO, classes detectadas e configuração de câmeras.
+Informações sobre o modelo YOLO, métricas de performance, classes detectadas e configuração de câmeras.
 
 ### [Guias](guides/deployment.md)
 Tutoriais para deployment, configuração avançada e troubleshooting.

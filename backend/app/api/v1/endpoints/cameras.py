@@ -19,28 +19,44 @@ router = APIRouter()
 
 # --- Telegram Alert System ---
 def _send_telegram_sync(bot_token: str, chat_id: str, message: str, photo_data: Optional[str] = None):
-    """Envia mensagem e/ou foto para o Telegram de forma síncrona."""
-    try:
-        if photo_data:
-            # Enviar foto com legenda
-            url = f"https://api.telegram.org/bot{bot_token}/sendPhoto"
-            # Converter base64 para bytes
-            photo_bytes = base64.b64decode(photo_data)
-            files = {'photo': ('frame.jpg', photo_bytes, 'image/jpeg')}
-            data = {'chat_id': chat_id, 'caption': message}
-            response = requests.post(url, files=files, data=data, timeout=10)
-        else:
-            # Enviar apenas mensagem
-            url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
-            data = {'chat_id': chat_id, 'text': message}
-            response = requests.post(url, data=data, timeout=10)
-        
-        if response.status_code == 200:
-            print(f"[TELEGRAM] ✅ Alerta enviado com sucesso")
-        else:
-            print(f"[TELEGRAM] ❌ Erro ao enviar alerta: {response.status_code} - {response.text}")
-    except Exception as e:
-        print(f"[TELEGRAM] ❌ Erro na requisição: {e}")
+    """Envia mensagem e/ou foto para o Telegram de forma síncrona com retry."""
+    max_retries = 3
+    timeout_seconds = 30  # Timeout de 1 minuto para garantir envio
+    
+    for attempt in range(1, max_retries + 1):
+        try:
+            if photo_data:
+                # Enviar foto com legenda
+                url = f"https://api.telegram.org/bot{bot_token}/sendPhoto"
+                # Converter base64 para bytes
+                photo_bytes = base64.b64decode(photo_data)
+                files = {'photo': ('frame.jpg', photo_bytes, 'image/jpeg')}
+                data = {'chat_id': chat_id, 'caption': message}
+                response = requests.post(url, files=files, data=data, timeout=timeout_seconds)
+            else:
+                # Enviar apenas mensagem
+                url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+                data = {'chat_id': chat_id, 'text': message}
+                response = requests.post(url, data=data, timeout=timeout_seconds)
+            
+            if response.status_code == 200:
+                print(f"[TELEGRAM] ✅ Alerta enviado com sucesso (tentativa {attempt}/{max_retries})")
+                return
+            else:
+                print(f"[TELEGRAM] ❌ Erro ao enviar alerta (tentativa {attempt}/{max_retries}): {response.status_code} - {response.text}")
+                if attempt < max_retries:
+                    time.sleep(2)  # Aguarda 2 segundos antes de tentar novamente
+        except requests.exceptions.Timeout:
+            print(f"[TELEGRAM] ⏱️ Timeout na tentativa {attempt}/{max_retries}")
+            if attempt < max_retries:
+                print(f"[TELEGRAM] 🔄 Tentando novamente em 2 segundos...")
+                time.sleep(2)
+            else:
+                print(f"[TELEGRAM] ❌ Todas as tentativas falharam por timeout")
+        except Exception as e:
+            print(f"[TELEGRAM] ❌ Erro na requisição (tentativa {attempt}/{max_retries}): {e}")
+            if attempt < max_retries:
+                time.sleep(2)
 
 # --- Lazy singletons para evitar custo no import ---
 _yolo_model = None
@@ -619,6 +635,23 @@ Pessoa detectada sem os seguintes EPIs obrigatórios:
 
 📊 Detecções consecutivas: {alert_consecutive_count}
 """
+                                
+                                # Save alert to database
+                                try:
+                                    with SessionLocal() as alert_db:
+                                        from app.db.base import Alert
+                                        new_alert = Alert(
+                                            camera_id=camera_id,
+                                            alert_type="EPI_VIOLATION",
+                                            description=f"Pessoa detectada sem EPIs obrigatórios: {', '.join(missing_labels)}",
+                                            timestamp=datetime.now(),
+                                            is_resolved=False
+                                        )
+                                        alert_db.add(new_alert)
+                                        alert_db.commit()
+                                        print(f"[ALERT] 💾 Alerta salvo no banco de dados (ID: {new_alert.id})")
+                                except Exception as db_err:
+                                    print(f"[ALERT] ❌ Erro ao salvar alerta no banco: {db_err}")
                                 
                                 # Get Telegram config from environment
                                 bot_token = os.getenv("TELEGRAM_BOT_TOKEN")

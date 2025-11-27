@@ -84,6 +84,7 @@ nav:
     - Departamentos: api/departments.md
   - Detecção de EPIs:
     - Modelo YOLO: ml/yolo-model.md
+    - Métricas e Performance: ml/model-metrics.md
     - Classes de EPIs: ml/epi-classes.md
     - Configuração de Câmeras: ml/camera-setup.md
     - Sistema de Alertas: ml/alert-system.md
